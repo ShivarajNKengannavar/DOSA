@@ -88,6 +88,13 @@ export function createHero (canvas) {
     scene.add(s)
     return s
   })
+  const steam = Array.from({ length: 14 }, () => {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false, color: 0xfff6e2 }))
+    scene.add(s)
+    return s
+  })
+  const born = performance.now() / 1000 + 0.25
+  let hot = 0
 
   const cache = {}
   const geometry = c => (cache[c] ||= GLYPHS[c][1]())
@@ -195,7 +202,19 @@ export function createHero (canvas) {
     disc.position.z = 0.06 + toss * 2.2
     disc.rotation.x = toss ? smooth(p) * PI * 2 : 0
     const burnt = cookState.to === 2 ? now - cookState.at : 99
-    pan.rotation.z = burnt < 1 ? Math.sin(burnt * 45) * 0.05 * (1 - burnt) : 0
+    const roll = calm ? 1 : clamp((now - born) / 1.1)
+    const left = (1 - roll) ** 3
+    pan.position.x = 1.5 - left * 9
+    pan.rotation.z = left * 9 / 1.6 + (roll === 1 && now - born < 2 ? Math.sin((now - born - 1.1) * 14) * 0.07 * Math.exp((now - born - 1.1) * -5) : 0)
+    if (burnt < 1) pan.rotation.z = Math.sin(burnt * 45) * 0.05 * (1 - burnt)
+    const warm = calm || cookState.to !== 1 ? 0 : clamp((now - cookState.at - 0.6) / 1.2) * clamp((hot - now) / 3)
+    steam.forEach((s, i) => {
+      const life = (now * 0.2 + i * 0.618) % 1
+      s.visible = warm > 0.01
+      s.position.set(pan.position.x + Math.sin(i * 2.4) * 0.6 + Math.sin(life * 5 + i) * 0.22, 1.7 + life * 2.7, 0.9)
+      s.scale.set(0.45 + life * 1.1, 0.9 + life * 1.8, 1)
+      s.material.opacity = Math.sin(life * PI) * warm * 0.34
+    })
     heat.intensity = burnt < 4 ? 14 * clamp(burnt * 2) * (1 - clamp((burnt - 2) / 2)) * (0.88 + 0.12 * Math.sin(now * 31)) : 0
     smoke.forEach((s, i) => {
       const life = (burnt * 0.55 + i * 0.618) % 1
@@ -219,11 +238,13 @@ export function createHero (canvas) {
     cookState.from = batter.uniforms.uCook.value
     cookState.to = value
     cookState.at = performance.now() / 1000
-    wake(value === 2 ? 4.2 : 1.3)
+    if (value === 1) hot = cookState.at + 12
+    wake(value === 2 ? 4.2 : value === 1 && !calm ? 12 : 1.3)
   }
 
   batter.uniforms.uCook.value = 0
   spell(null)
+  wake(2.6)
   new ResizeObserver(() => wake(0.1)).observe(canvas)
   if (!calm) window.addEventListener('pointermove', e => { mouse.x = e.clientX / innerWidth * 2 - 1; mouse.y = 1 - e.clientY / innerHeight * 2; wake(0.05) })
   return { cook, spell }

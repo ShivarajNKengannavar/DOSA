@@ -35,6 +35,7 @@
     <div class="bar"><div id="lang" class="switch" role="group" aria-label="Language"><button type="button" data-lang="js">JavaScript</button><button type="button" data-lang="py">Python</button><button type="button" data-lang="java">Java</button><button type="button" data-lang="cpp">C++</button></div><span id="saved" role="status"></span><button id="reset" type="button">Start over</button></div>
     <div id="editor"></div>
     <p class="key"><span>5×</span> means that line ran 5 times. The bright line is the current step.</p>
+    <button id="unfold" type="button">Show the input boxes</button>
     <div class="fields">
       <label><span id="call-label">Run this</span> <small>the line that starts your code</small><input id="call" type="text" spellcheck="false" autocomplete="off"></label>
       <label id="typed-box" hidden><span id="typed-label">What the user types</span> <small id="typed-note">just as in a terminal</small><textarea id="typed" rows="2" spellcheck="false" autocomplete="off"></textarea></label>
@@ -56,27 +57,28 @@
     </section>
 
     <section id="ch-steps" class="chapter needs-code">
-      <h2>Watch it run</h2>
-      <p class="lead">This is a replay of what your code really did. One step is one line running. Press Play, or go through it one step at a time.</p>
+      <div class="head-row"><h2>Watch it run</h2><p>A replay of what your code really did. One step is one line running.</p></div>
       <div class="panel board">
-        <div class="transport">
-          <button id="back" type="button"><svg viewBox="0 0 20 20"><rect x="3" y="4" width="2.8" height="12" rx="1"/><path d="M16.5 4.8v10.4a.8.8 0 0 1-1.2.7L7.4 10.7a.8.8 0 0 1 0-1.4l7.9-5.2a.8.8 0 0 1 1.2.7Z"/></svg><span>Back</span></button>
-          <button id="play" type="button"><svg class="go" viewBox="0 0 20 20"><path d="M6 3.2v13.6a.8.8 0 0 0 1.2.7l10.6-6.8a.8.8 0 0 0 0-1.4L7.2 2.5A.8.8 0 0 0 6 3.2Z"/></svg><svg class="pause" viewBox="0 0 20 20"><rect x="4" y="3" width="4.4" height="14" rx="1.2"/><rect x="11.6" y="3" width="4.4" height="14" rx="1.2"/></svg><span id="play-label">Play</span></button>
-          <button id="next" type="button"><span>Next</span><svg viewBox="0 0 20 20"><rect x="14.2" y="4" width="2.8" height="12" rx="1"/><path d="M3.5 4.8v10.4c0 .6.7 1 1.2.7l7.9-5.2a.8.8 0 0 0 0-1.4L4.7 4.1a.8.8 0 0 0-1.2.7Z"/></svg></button>
+        <div class="tell">
+          <div class="at-line"><b id="line-no"></b><code id="line-code"></code><div id="calls"><span id="calls-note"></span><ul id="stack"></ul></div></div>
+          <div class="says"><p id="doing"></p>
+          <p class="facts"><span id="now"></span> <span id="news"></span></p></div>
         </div>
-        <input id="slider" type="range" min="0" value="0" aria-label="Step">
-        <div class="under">
+        <div class="view">
+          <div class="view-top"><h3 id="stage-title">What your code remembers</h3><ul id="legend"></ul></div>
+          <div id="stage" tabindex="0" role="group" aria-labelledby="stage-title"></div>
+          <div id="output" hidden><h3>Printed so far</h3><div id="logs"></div></div>
+        </div>
+        <div class="dock">
+          <input id="slider" type="range" min="0" value="0" aria-label="Step">
           <p id="where"></p>
+          <div class="transport">
+            <button id="back" type="button"><svg viewBox="0 0 20 20"><rect x="3" y="4" width="2.8" height="12" rx="1"/><path d="M16.5 4.8v10.4a.8.8 0 0 1-1.2.7L7.4 10.7a.8.8 0 0 1 0-1.4l7.9-5.2a.8.8 0 0 1 1.2.7Z"/></svg><span>Back</span></button>
+            <button id="play" type="button"><svg class="go" viewBox="0 0 20 20"><path d="M6 3.2v13.6a.8.8 0 0 0 1.2.7l10.6-6.8a.8.8 0 0 0 0-1.4L7.2 2.5A.8.8 0 0 0 6 3.2Z"/></svg><svg class="pause" viewBox="0 0 20 20"><rect x="4" y="3" width="4.4" height="14" rx="1.2"/><rect x="11.6" y="3" width="4.4" height="14" rx="1.2"/></svg><span id="play-label">Play</span></button>
+            <button id="next" type="button"><span>Next</span><svg viewBox="0 0 20 20"><rect x="14.2" y="4" width="2.8" height="12" rx="1"/><path d="M3.5 4.8v10.4c0 .6.7 1 1.2.7l7.9-5.2a.8.8 0 0 0 0-1.4L4.7 4.1a.8.8 0 0 0-1.2.7Z"/></svg></button>
+          </div>
           <div class="pace"><span>Speed</span><div id="speed" class="switch" role="group" aria-label="Speed"><button type="button" data-ms="1400" aria-pressed="false">Slow</button><button type="button" data-ms="600" aria-pressed="true">Normal</button><button type="button" data-ms="110" aria-pressed="false">Fast</button></div></div>
         </div>
-        <p id="doing"></p>
-        <p id="now"></p>
-        <p id="news"></p>
-        <div id="calls"><h3>Running now</h3><ul id="stack"></ul><p id="calls-note"></p></div>
-        <h3 id="stage-title">What your code remembers at this moment</h3>
-        <div id="stage"></div>
-        <ul id="legend"></ul>
-        <div id="output" hidden><h3>What your code printed</h3><div id="logs"></div></div>
       </div>
     </section>
 
@@ -110,6 +112,7 @@
     <section id="ch-guide" class="chapter">
       <h2>Every Big O, fastest first</h2>
       <p class="lead">Big O describes how a cost grows as the input grows. These are the seven patterns DOSA can recognise.</p>
+      <div id="ride"></div>
       <ol id="guide" class="panel"></ol>
       <h3 class="on-yellow">Words used on this page</h3>
       <dl id="glossary"></dl>

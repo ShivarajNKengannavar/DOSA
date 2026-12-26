@@ -13,6 +13,8 @@ import { drawCost, drawGuide, drawMakers } from './cost.js'
 import { bigO, GLOSSARY, ORDERS, plain } from './words.js'
 import { startTour } from './tour.js'
 import { createHero } from './hero.js'
+import { createRide } from './towers.js'
+import { glide } from './glide.js'
 import { createMenu } from './menu.js'
 import { choose } from './popover.js'
 import './play.css'
@@ -21,7 +23,7 @@ import './play.css'
 const $ = id => document.getElementById(id)
 const STORE = 'dosa.v2'
 const FIELDS = ['call', 'expect', 'grow', 'typed']
-const state = { id: 'duplicate', lang: 'js', goal: {}, speed: 600, tall: 0, run: null, growth: null, at: 0, playing: false, order: null, previous: null }
+const state = { id: 'duplicate', lang: 'js', goal: {}, speed: 600, zoom: 1, run: null, growth: null, at: 0, playing: false, order: null, previous: null }
 
 let hero = { cook () {}, spell () {} }
 try { hero = createHero($('hero')) } catch { document.body.classList.add('flat') }
@@ -115,7 +117,11 @@ function getPython () {
   }))
 }
 
+// Long code gets tighter lines, and the boxes fold away while the replay is on screen.
+const sizeUp = () => document.body.classList.toggle('long', editor.state.doc.lines > 18)
+
 function changed () {
+  sizeUp()
   drawTries()
   save()
   pause()
@@ -166,7 +172,7 @@ function receive (run) {
   document.body.classList.remove('stale')
   document.body.classList.toggle('no-code', !code().trim())
   state.run = run
-  state.tall = 0
+  state.zoom = 1
   const call = $('call').value.trim() || run.picked || ''
   $('call').placeholder = run.picked ? run.picked : ''
   $('call-label').textContent = run.picked ? 'Run this (picked for you)' : 'Run this'
@@ -193,8 +199,6 @@ function receive (run) {
     drawGrowth()
   }
   state.at = failed ? Math.max(0, run.steps.length - 1) : 0
-  $('logs').replaceChildren(...run.logs.slice(0, 50).map(line => h('div', '', line.map(x => brief(x)).join(' '))))
-  $('output').hidden = !run.logs.length
   drawAt()
   drawLines()
 }
@@ -239,6 +243,7 @@ function drawCosts () {
   }
   $('guide').replaceChildren(...drawGuide(state.growth?.time, state.growth?.space))
 }
+$('ride').append(createRide())
 const growBox = $('grow-box')
 growBox.hidden = false
 
@@ -306,9 +311,8 @@ function drawAt () {
   $('slider').value = state.at
   $('slider').disabled = n < 2
   $('slider').style.setProperty('--at', n > 1 ? state.at / (n - 1) : 0)
-  const more = run.total > n ? `. DOSA keeps the first ${n.toLocaleString('en-US')} of ${run.total.toLocaleString('en-US')}` : ''
-  $('where').textContent = n ? `Step ${(state.at + 1).toLocaleString('en-US')} of ${n.toLocaleString('en-US')}${more}` : 'Nothing ran yet'
-  $('calls').hidden = $('stage-title').hidden = !step
+  $('where').textContent = n ? `Step ${(state.at + 1).toLocaleString('en-US')} of ${n.toLocaleString('en-US')}` : 'Nothing ran yet'
+  $('calls').hidden = $('stage-title').hidden = $('line-no').hidden = $('line-code').hidden = !step
   for (const id of ['doing', 'now', 'news', 'legend']) $(id).replaceChildren()
   if (!step) return $('stage').replaceChildren(h('p', 'hint', 'There are no steps to show yet.'))
   const last = state.at === n - 1
@@ -317,27 +321,72 @@ function drawAt () {
   editor.dispatch({ effects: setMarks.of({ line, kind: bad ? 'bad' : 'step', hits: run.hits }) })
 
   const text = editor.state.doc.lines >= line ? editor.state.doc.line(line).text : ''
-  $('doing').replaceChildren(h('b', '', `Line ${line}`), h('span', '', ...rich(run.lines?.[line] || `Run ⟦${text.trim()}⟧.`)))
+  $('line-no').textContent = `Line ${line}`
+  $('line-code').textContent = text.trim()
+  $('doing').replaceChildren(...rich(run.lines?.[line] || `Run ⟦${text.trim()}⟧.`))
   const words = new Set(text.match(/[A-Za-z_$][\w$]*/g))
   const used = step.vars.filter(([k, v]) => words.has(k) && v.k === 'p' && v.v.length < 30).slice(0, 4)
   $('now').replaceChildren(...rich(used.length ? `Right now, ${used.map(([k, v]) => `⟦${k}⟧ is ⟦${v.v}⟧`).join(', ')}.` : ''))
   const news = changes(step, before)
-  const after = bad ? 'The code stopped here.' : last ? run.total > n ? '' : 'This is the last step.' : ''
+  const after = bad ? 'The code stopped here.' : last ? run.total > n ? `DOSA keeps the first ${n.toLocaleString('en-US')} of ${run.total.toLocaleString('en-US')} steps, so the replay ends here.` : 'This is the last step.' : ''
   $('news').replaceChildren(...rich([news.length ? `Since the last step, ${news.join(', and ')}.` : '', after].filter(Boolean).join(' ')))
 
   const stack = step.stack.slice(1)
-  const shown = stack.length > 7 ? [`${stack.length - 6} more`, ...stack.slice(-6)] : stack
+  const shown = stack.length > 4 ? [`${stack.length - 3} more`, ...stack.slice(-3)] : stack
   $('stack').replaceChildren(...(shown.length ? shown : ['your main code']).map(f => h('li', '', f)))
-  $('calls-note').textContent = stack.length > 1 ? `${stack.length} calls are open. Each one waits for the call to its right to finish.` : stack.length ? 'The function your code is inside.' : 'Not inside any function.'
-  $('stage').style.minHeight = state.tall + 'px'
+  $('calls-note').textContent = stack.length > 1 ? `${stack.length} calls open, inside` : 'Inside'
+  $('calls').title = stack.length > 1 ? 'Each call waits for the one to its right to finish.' : ''
+  const settle = state.drawn?.run === run && Math.abs(state.drawn.at - state.at) === 1 ? glide($('stage'), Math.min(440, state.playing ? state.speed * 0.75 : 440)) : null
+  state.drawn = { run, at: state.at }
   $('stage').replaceChildren(step.vars.length ? drawStep(step, before, run.pointers) : h('p', 'hint', 'Nothing yet. Variables appear here as soon as your code makes them.'))
-  state.tall = Math.max(state.tall, $('stage').offsetHeight)
+  const logs = last ? run.logs : run.logs.slice(0, step.logs ?? run.logs.length)
+  $('output').hidden = !logs.length
+  $('logs').replaceChildren(...logs.slice(-50).map(line => h('div', '', line.map(x => brief(x)).join(' '))))
+  $('logs').scrollTop = 1e6
+  fit()
+  settle?.()
   const has = q => $('stage').querySelector(q)
   $('legend').replaceChildren(...[
-    has('.fresh, .changed .value') && ['fresh', 'Yellow means it just changed'],
-    has('.here') && ['here', 'Black is the spot a variable points at'],
-    has('.index') && ['pos', 'Small numbers are positions, counted from 0']
+    has('.fresh, .changed .value') && ['fresh', 'Just changed'],
+    has('.here') && ['here', 'A variable points here'],
+    has('.index') && ['pos', 'Position, from 0']
   ].filter(Boolean).map(([c, t]) => h('li', '', h('i', c, c === 'pos' ? '0' : ''), t)))
+}
+
+// Makes the whole drawing fit its space. It only ever shrinks during one run, so nothing jumps while playing.
+function fit () {
+  const box = $('stage')
+  const el = box.firstElementChild
+  if (!el) return
+  for (const z of [1, 0.92, 0.84, 0.76, 0.7]) {
+    if (z > state.zoom) continue
+    state.zoom = z
+    el.style.zoom = z
+    if (box.scrollHeight <= box.clientHeight + 1 && box.scrollWidth <= box.clientWidth + 1) return shade()
+  }
+  shade()
+  // Still too big: keep whatever just changed in sight.
+  const spot = box.querySelector('.fresh, .changed, .here')
+  if (!spot) return
+  const [a, b] = [spot.getBoundingClientRect(), box.getBoundingClientRect()]
+  if (a.top < b.top || a.bottom > b.bottom) box.scrollTop += a.top - b.top - 40
+  if (a.left < b.left || a.right > b.right) box.scrollLeft += a.left - b.left - 40
+}
+// A soft edge shows that there is more below.
+const shade = () => { const b = $('stage'); b.classList.toggle('more', b.scrollTop + b.clientHeight < b.scrollHeight - 4) }
+$('stage').addEventListener('scroll', shade, { passive: true })
+new ResizeObserver(() => { state.zoom = 1; fit() }).observe($('stage'))
+
+// The code panel uses all the height there is, also once the header has scrolled away.
+const stretch = () => document.documentElement.style.setProperty('--top', `${Math.max(20, Math.round($('ch-answer').parentElement.getBoundingClientRect().top))}px`)
+addEventListener('scroll', stretch, { passive: true })
+addEventListener('resize', stretch)
+stretch()
+
+// Using the player brings all of it into view.
+function showPlayer () {
+  const { top, bottom } = document.querySelector('.board').getBoundingClientRect()
+  if (top < 70 || bottom > innerHeight) $('ch-steps').scrollIntoView()
 }
 
 let timer = 0
@@ -358,12 +407,13 @@ function follow (line) {
   if (line > editor.state.doc.lines) return
   const { top, bottom } = editor.lineBlockAt(editor.state.doc.line(line).from)
   const box = editor.scrollDOM
-  if (top < box.scrollTop) box.scrollTop = top - 30
-  else if (bottom + 12 > box.scrollTop + box.clientHeight) box.scrollTop = bottom + 30 - box.clientHeight
+  const near = Math.min(3 * (bottom - top), box.clientHeight / 4)
+  if (top - near < box.scrollTop || bottom + near > box.scrollTop + box.clientHeight) box.scrollTo({ top: Math.max(0, top - box.clientHeight * 0.4), behavior: state.playing && state.speed > 200 ? 'smooth' : 'instant' })
 }
 $('play').onclick = () => {
   if (state.playing) return pause()
   if (!state.run?.steps.length) return
+  showPlayer()
   if (state.at >= state.run.steps.length - 1) go(0)
   state.playing = true
   $('play').classList.add('on')
@@ -377,8 +427,8 @@ for (const b of $('speed').children) {
     if (state.playing) { pause(); $('play').click() }
   }
 }
-$('back').onclick = () => { pause(); go(state.at - 1) }
-$('next').onclick = () => { pause(); go(state.at + 1) }
+$('back').onclick = () => { showPlayer(); pause(); go(state.at - 1) }
+$('next').onclick = () => { showPlayer(); pause(); go(state.at + 1) }
 $('slider').oninput = e => { pause(); go(Number(e.target.value)) }
 
 const STARTER = { js: '', py: '', java: '', cpp: '' }
@@ -426,7 +476,7 @@ function open (id, lang, doc = read().docs?.[`${id}:${lang}`] || fresh(id, lang)
   editor.dispatch({ effects: [language.reconfigure(speak(lang)), setMarks.of({ hits: {} })] })
   setCode(String(doc.code ?? ''))
   for (const el of [$('stage'), $('stack'), $('logs')]) el.replaceChildren()
-  for (const id of ['news', 'where', 'doing', 'now', 'lines', 'legend']) $(id).replaceChildren()
+  for (const id of ['news', 'where', 'doing', 'now', 'lines', 'legend', 'line-no', 'line-code']) $(id).replaceChildren()
   $('output').hidden = true
   setOrder(null)
   drawGrowth()
@@ -486,6 +536,7 @@ $('files').onclick = e => choose(e.currentTarget, [
   { value: 'save', label: 'Save to a file', hint: 'Keeps a copy on your computer' },
   { value: 'open', label: 'Open a file', hint: 'One you saved from DOSA earlier' }
 ], null, v => v === 'save' ? saveFile() : $('file').click())
+$('unfold').onclick = () => document.body.classList.add('unfolded')
 $('tour').onclick = startTour
 $('glossary').append(...GLOSSARY.map(([word, text]) => h('div', '', h('dt', '', word), h('dd', '', text))))
 $('makers').append(...drawMakers())
@@ -496,6 +547,9 @@ const mark = () => {
   const now = links.filter(a => !a.hidden && document.querySelector(a.hash).offsetParent && document.querySelector(a.hash).getBoundingClientRect().top < innerHeight * 0.4).at(-1) || links[0]
   if (now.hasAttribute('aria-current')) return
   for (const a of links) a.toggleAttribute('aria-current', a === now)
+  document.body.classList.toggle('watching', now.hash === '#ch-steps')
+  document.body.classList.remove('unfolded')
+  setTimeout(() => state.run?.steps[state.at] && follow(state.run.steps[state.at].line), 60)
   $('chapters').scrollLeft = now.offsetLeft - $('chapters').clientWidth / 2 + now.offsetWidth / 2
 }
 addEventListener('scroll', mark, { passive: true })

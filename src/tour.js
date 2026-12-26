@@ -5,7 +5,7 @@ const STOPS = [
   ['.fields', 'What DOSA runs', '“Run this” is the line that starts your code. Leave it empty and DOSA picks an input for you. In “It should give” you can write the right answer, and DOSA checks it. If your code reads typed input, one more box appears for it.'],
   ['#status', 'Did it work?', 'This says whether your code worked, gave a wrong answer, broke, or never finished. The dosa agrees: golden is good, burnt means wrong or slow.'],
   ['#costs', 'What it costs', 'Time is how much work your code does. Space is how much it has to remember. Both describe what happens as the input gets bigger.'],
-  ['#ch-steps', 'Watch it run', 'This replays your code one line at a time and shows every variable. The same line lights up in your code.'],
+  ['#ch-steps', 'Watch it run', 'This replays your code one line at a time and shows every variable. The same line lights up in your code. Use the buttons, or the arrow keys and Space.'],
   ['#ch-lines', 'What each line does', 'Every line in plain words, with how many times it ran.'],
   ['#ch-time', 'Proof, not guesswork', 'DOSA runs your code with bigger and bigger inputs and counts the steps. Here are the real numbers. Space has its own chapter just below.'],
   ['#ch-guide', 'If a word is new', 'Every Big O and every word on this page is explained here.'],

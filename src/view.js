@@ -58,7 +58,7 @@ function draw (v, old, marks) {
     }
     const el = h('div', 'cells', ...v.items.map((x, i) => {
       const names = marks.at?.[i]
-      return h('span', 'slot', h('span', 'cell' + (old && brief(old.items?.[i]) !== brief(x) ? ' fresh' : '') + (names ? ' here' : ''), brief(x)), h('span', 'index', names ? names.join(' ') : String(i)))
+      return h('span', 'slot', h('span', 'cell one' + (old && brief(old.items?.[i]) !== brief(x) ? ' fresh' : '') + (names ? ' here' : ''), brief(x)), h('span', 'index', names ? names.join(' ') : String(i)))
     }))
     if (!v.items.length) el.append(h('span', 'empty', 'empty'))
     if (v.n > v.items.length) el.append(h('span', 'empty', `+${v.n - v.items.length} more`))

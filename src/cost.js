@@ -1,4 +1,5 @@
 import { h, rich } from './view.js'
+import { createStacks } from './towers.js'
 import { bigO, BIGO, ORDERS, MAKERS } from './words.js'
 
 const NS = 'http://www.w3.org/2000/svg'
@@ -45,12 +46,13 @@ function chart (points, of, what, slow) {
 }
 
 const KINDS = {
-  time: { of: p => p.ops, what: 'steps taken', column: 'Steps taken' },
-  space: { of: p => p.space, what: 'extra values kept', column: 'Extra values kept' }
+  time: { one: 'step', many: 'steps', of: p => p.ops, what: 'steps taken', column: 'Steps taken' },
+  space: { one: 'extra value', many: 'extra values', of: p => p.space, what: 'extra values kept', column: 'Extra values kept' }
 }
 
+const stacks = {}
 export function drawCost (key, growth, goal, setGoal, grow) {
-  const { of, what, column } = KINDS[key]
+  const { of, one, many, what, column } = KINDS[key]
   const o = growth?.[key]
   const word = bigO(o)
   const points = growth?.points || []
@@ -69,10 +71,14 @@ export function drawCost (key, growth, goal, setGoal, grow) {
     : !o ? 'Goal set. DOSA will check it when your code works.'
       : met ? `Goal reached. Your code is O(${o})${o === goal ? '' : `, which is even better than O(${goal})`}.`
         : `Not yet. Your code is O(${o}), which grows faster than your goal of O(${goal}).`
+  const slow = ['n²', 'n³', '2ⁿ'].includes(o)
+  const tower = (stacks[key] ||= createStacks())
+  tower.show(shown.slice(-7), of, one, many, doubling, slow)
   const body = [
     h('div', 'big', h('b', '', o ? `O(${o})` : 'O(?)'), h('p', '', word ? word[key] : 'The measurements don’t match one clear pattern.')),
+    tower.el,
     h('div', 'panel',
-      chart(points, of, what, ['n²', 'n³', '2ⁿ'].includes(o)),
+      chart(points, of, what, slow),
       h('table', 'runs',
         h('thead', '', h('tr', '', h('th', '', 'Input size (n)'), h('th', '', column), h('th', '', doubling ? 'Each time n doubles' : 'With 1 more item'))),
         h('tbody', '', ...shown.map((p, i) => {
@@ -86,7 +92,7 @@ export function drawCost (key, growth, goal, setGoal, grow) {
     ),
     h('div', 'goal-box', h('h3', '', `Set a ${key} goal`), goals, h('p', 'verdict' + (o && goal ? met ? ' met' : ' missed' : ''), verdict))
   ]
-  if (key === 'time') body.splice(2, 0, grow)
+  if (key === 'time') body.splice(3, 0, grow)
   return body
 }
 

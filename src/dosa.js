@@ -4,7 +4,7 @@ export const RINGS = 5
 
 // Batter, golden dosa and charcoal are one material: `cook` runs 0 raw, 1 golden, 2 burnt.
 export function dosaMaterial (radius) {
-  const uniforms = { uRadius: { value: radius }, uTurns: { value: RINGS + 1 }, uCook: { value: 1 }, uTime: { value: 0 } }
+  const uniforms = { uRadius: { value: radius }, uTurns: { value: RINGS + 1 }, uCook: { value: 1 }, uTime: { value: 0 }, uEmber: { value: 1 } }
   const material = new MeshStandardMaterial({ roughness: 0.6, metalness: 0, side: DoubleSide })
   material.uniforms = uniforms
   material.onBeforeCompile = shader => {
@@ -14,12 +14,16 @@ export function dosaMaterial (radius) {
         varying vec3 vSpot; varying vec3 vAxisX; varying vec3 vAxisY; varying float vFace;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vSpot = position; vFace = abs(normal.z);
-        vAxisX = normalize(normalMatrix * vec3(1., 0., 0.));
-        vAxisY = normalize(normalMatrix * vec3(0., 1., 0.));`)
+        mat3 own = mat3(1.);
+        #ifdef USE_INSTANCING
+          own = mat3(instanceMatrix);
+        #endif
+        vAxisX = normalize(normalMatrix * own * vec3(1., 0., 0.));
+        vAxisY = normalize(normalMatrix * own * vec3(0., 1., 0.));`)
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vSpot; varying vec3 vAxisX; varying vec3 vAxisY; varying float vFace;
-        uniform float uRadius, uTurns, uCook, uTime;
+        uniform float uRadius, uTurns, uCook, uTime, uEmber;
         float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float noise(vec2 p) {
           vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
@@ -39,11 +43,13 @@ export function dosaMaterial (radius) {
         float arm = max(0., floor(reach * ${RINGS}. - turn + .5)) + turn;
         float edge = (noise(spot * 7.) - .5) * .05;
         if (arm > uTurns || reach + edge > min(1.02, (uTurns + .55) / ${RINGS}.)) discard;
-        float patches = fbm(spot * 3.2 + 4.);
-        float fine = fbm(spot * 13.);
-        float valley = 1. - groove(spot);
+        float side = 1. - smoothstep(.3, .8, vFace);
+        vec2 grain = spot + side * vSpot.z * vec2(4.3, -3.1);
+        float patches = fbm(grain * 3.2 + 4.);
+        float fine = mix(fbm(grain * 13.), .42, side * .75);
+        float valley = mix(1. - groove(spot), .25 + .5 * smoothstep(.02, .1, abs(vSpot.z)), side);
         vec3 raw = mix(srgb(255., 244., 214.), srgb(232., 208., 156.), valley * .7);
-        float brown = clamp(valley * .55 + patches * .75 + fine * .35 - .42 + smoothstep(.8, 1., reach) * .35, 0., 1.);
+        float brown = clamp(valley * .55 + patches * .75 + fine * .35 - .42 + smoothstep(.8, 1., reach) * mix(.35, .6, side), 0., 1.);
         vec3 gold = mix(srgb(246., 170., 58.), srgb(140., 54., 10.), brown);
         gold = mix(gold, srgb(84., 30., 8.), smoothstep(.58, .76, fine) * .8);
         vec3 burnt = mix(srgb(34., 24., 21.), srgb(8., 6., 6.), fine);
@@ -59,7 +65,7 @@ export function dosaMaterial (radius) {
         normal = normalize(normal - (vAxisX * slope.x + vAxisY * slope.y) * .55 * smoothstep(.5, .95, vFace));`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float ember = smoothstep(-.02, .06, front) * (1. - smoothstep(.08, .3, front));
-        totalEmissiveRadiance += vec3(1., .22, .02) * ember * (2.2 + sin(uTime * 17. + patches * 40.));`)
+        totalEmissiveRadiance += vec3(1., .22, .02) * ember * uEmber * (2.2 + sin(uTime * 17. + patches * 40.));`)
   }
   return material
 }

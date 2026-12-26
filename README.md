@@ -25,7 +25,9 @@ Open `play.html`, or press **Start cooking** after the intro.
 - The page reads top to bottom: the answer, every step, what each line does, time, space, ways to break it, and every Big O in plain words. Your code stays in view.
 - **Show me around** is a short tour of the page.
 - Results update as you type. A golden dosa works; a burnt one is wrong, stuck or slow.
-- Step back and forth through the real run: variables, arrays, grids, linked lists, trees and calls.
+- Step back and forth through the real run: variables, arrays, grids, linked lists, trees and calls. The replay always fits the window, with its controls in place, and what was printed appears step by step. Values that swap places glide past each other.
+- See the cost as stacks of dosas: one stack per real run, as tall as the work your code did. Slow code burns.
+- Ride to the top of O(2ⁿ): the seven Big O patterns side by side for 16 items, one dosa per step.
 - **Bigger inputs** measures growth. Type a call that uses `n`, such as `sort(shuffled(n))`. The input makers are `ordered`, `descending`, `shuffled`, `word`, `words`, `same`, `brackets`, `square`, `pairs`, `graph`, `linked` and `tree`.
 - Code that reads typed input works too: `cin`, `getline` and `scanf`, `Scanner` and `BufferedReader`, `input()` and `sys.stdin`, `prompt()` and `readFileSync(0)`. A box for it appears when your code reads something. Leave it empty and DOSA tries common layouts until one fits.
 - A whole program is checked by what it prints.
