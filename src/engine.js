@@ -1,20 +1,24 @@
-import { instrument, checkExpression } from './instrument.js'
-import { fit } from './fit.js'
+import { instrument, analyze, checkExpression } from './instrument.js'
 
 const TRACE = 2000
 const LIMIT = 200000
 class Halt extends Error {}
 const HIDDEN = ['self', 'postMessage', 'fetch', 'XMLHttpRequest', 'WebSocket', 'importScripts', 'indexedDB', 'caches']
 
-const inputs = new WeakSet()
+let inputs = new Set()
 const input = a => { inputs.add(a); return a }
+const fill = (n, f) => { const a = []; for (let i = 0; i < n; i++) a[i] = f(i); return a }
+export class ListNode { constructor (val = 0, next = null) { this.val = val; this.next = next } }
+export class TreeNode { constructor (val = 0, left = null, right = null) { this.val = val; this.left = left; this.right = right } }
+
+// Inputs of any size, the same ones the Python side has.
 export const helpers = {
-  range: n => { const a = []; for (let i = 0; i < n; i++) a[i] = i; return input(a) },
-  reversed: n => { const a = []; for (let i = 0; i < n; i++) a[i] = n - i; return input(a) },
+  ordered: n => input(fill(n, i => i)),
+  range: n => input(fill(n, i => i)),
+  descending: n => input(fill(n, i => n - i)),
   shuffled: n => {
-    const a = []
+    const a = fill(n, i => i)
     let seed = 7
-    for (let i = 0; i < n; i++) a[i] = i
     for (let i = n - 1; i > 0; i--) {
       seed = (seed * 16807) % 2147483647
       const j = seed % (i + 1)
@@ -23,7 +27,29 @@ export const helpers = {
       a[j] = t
     }
     return input(a)
-  }
+  },
+  word: n => { let s = ''; for (let i = 0; i < n; i++) s += 'abcdefghijklmnopqrstuvwxyz'[i % 26]; return input(s) },
+  brackets: n => { let s = ''; for (let i = 0; i < n; i++) s += '()'[i % 2]; return input(s) },
+  same: n => { let s = ''; for (let i = 0; i < n; i++) s += 'a'; return input(s) },
+  square: n => input(fill(n, () => input(fill(n, () => 1)))),
+  pairs: n => input(fill(n, i => input([i * 2, i * 2 + 1]))),
+  graph: n => input(fill(n, i => { const a = []; for (const j of [i * 2 + 1, i * 2 + 2]) if (j < n) a[a.length] = j; return input(a) })),
+  linked: x => {
+    const values = typeof x === 'number' ? fill(x, i => i + 1) : x
+    let head = null
+    for (let i = values.length - 1; i >= 0; i--) head = input(new ListNode(values[i], head))
+    return head
+  },
+  tree: n => {
+    const build = (lo, hi) => {
+      if (lo > hi) return null
+      const mid = (lo + hi) >> 1
+      return input(new TreeNode(mid, build(lo, mid - 1), build(mid + 1, hi)))
+    }
+    return build(1, n)
+  },
+  ListNode,
+  TreeNode
 }
 
 const sizeOf = v => v == null ? 0 : typeof v === 'string' || Array.isArray(v) ? v.length : v.size ?? 0
@@ -106,7 +132,7 @@ function snapshotter () {
 
 function same (a, b, depth = 0) {
   if (Object.is(a, b)) return true
-  if (depth > 200 || typeof a !== 'object' || typeof b !== 'object' || !a || !b) return a === b
+  if (depth > 2000 || typeof a !== 'object' || typeof b !== 'object' || !a || !b) return a === b
   if (a instanceof Set || a instanceof Map) return b instanceof a.constructor && a.size === b.size && same([...a], [...b], depth + 1)
   if (Array.isArray(a) !== Array.isArray(b)) return false
   const keys = Object.keys(a)
@@ -114,6 +140,7 @@ function same (a, b, depth = 0) {
 }
 
 function execute (program, call, { record, limit, ms = Infinity }) {
+  inputs = new Set()
   const steps = []
   const hits = {}
   const logs = []
@@ -125,6 +152,7 @@ function execute (program, call, { record, limit, ms = Infinity }) {
   let recorded = 0
   let space = 0
   let line = 0
+  let nextLook = 0
   let quiet = false
   let halted = false
 
@@ -136,19 +164,28 @@ function execute (program, call, { record, limit, ms = Infinity }) {
   }
   const quietly = f => { quiet = true; try { return f() } finally { quiet = false } }
 
-  function measure () {
+  function measure (answer) {
     const seen = new Set()
+    const todo = [answer]
     let total = frames.length - 1
+    let top = 1
     for (const f of frames) {
       if (!f.read) continue
-      for (let k = 0; k < tables[f.id].length; k++) {
-        let v
-        try { v = f.read(k) } catch { continue }
-        if (!v || typeof v !== 'object' || seen.has(v) || inputs.has(v)) continue
-        seen.add(v)
-        total += sizeOf(v)
-        if (Array.isArray(v)) { if (typeof v[0] === 'object') for (let i = 0; i < v.length; i++) { const row = v[i]; if (row && !inputs.has(row) && !seen.has(row)) { if (typeof row === 'object') seen.add(row); total += sizeOf(row) } } } else if (v.size === undefined) for (const _ in v) total++ // eslint-disable-line
-      }
+      for (let k = 0; k < tables[f.id].length; k++) try { todo[top++] = f.read(k) } catch { top-- }
+    }
+    while (top > 0) {
+      const v = todo[--top]
+      if (typeof v === 'string') { if (v.length > 1 && !seen.has(v) && !inputs.has(v)) { seen.add(v); total += v.length } continue }
+      if (!v || typeof v !== 'object' || seen.has(v) || inputs.has(v)) continue
+      seen.add(v)
+      if (Array.isArray(v)) {
+        total += v.length
+        for (let i = 0; i < v.length; i++) if (typeof v[i] === 'object' || typeof v[i] === 'string') todo[top++] = v[i]
+      } else if (v instanceof Map) {
+        total += v.size
+        for (const x of v.values()) if (typeof x === 'object') todo[top++] = x
+      } else if (v instanceof Set) total += v.size
+      else for (const key in v) { total++; if (typeof v[key] === 'object') todo[top++] = v[key] }
     }
     if (total > space) space = total
   }
@@ -161,7 +198,7 @@ function execute (program, call, { record, limit, ms = Infinity }) {
     frame.id = id
     frame.read = read
     if (!record) {
-      if (ops < 512 || (ops & 63) === 0) quietly(measure)
+      if (ops >= nextLook) { nextLook = ops + 1 + (ops >> 5); quietly(() => measure()) }
       return
     }
     hits[at] = (hits[at] || 0) + 1
@@ -195,6 +232,7 @@ function execute (program, call, { record, limit, ms = Infinity }) {
   try {
     const run = new Function(...keys, ...HIDDEN, `return (()=>{${program.js}\n;return (${call || 'undefined'}\n)})()`) // eslint-disable-line no-new-func
     value = run(...keys.map(k => lib[k]))
+    if (!record) quietly(() => measure(value))
     if (typeof value?.then === 'function') throw new Error('Async code is not supported yet')
   } catch (e) {
     error = e
@@ -206,60 +244,36 @@ function execute (program, call, { record, limit, ms = Infinity }) {
   return { steps, hits, logs, ops, recorded, space, line, value, error, snapshot }
 }
 
-// Names the loop variables that stood still while the code was going round in circles.
-function frozenNames (steps) {
-  const tail = steps.slice(-120)
-  if (tail.length < 120) return []
-  const last = tail[tail.length - 1]
-  const still = list => ([name, v]) => v.k === 'p' && list.every(s => {
-    const hit = s.vars.find(x => x[0] === name)
-    return !hit || hit[1].v === v.v
-  })
-  const frozen = last.vars.filter(still(tail))
-  const moved = frozen.filter(x => !still(steps)(x))
-  return (moved.length ? moved : frozen).map(x => x[0])
+const clean = e => e.message.replace(/ \(\d+:\d+\)$/, '')
+const kindOf = r => r.error instanceof Halt ? 'halt' : r.error instanceof RangeError && /stack/i.test(r.error.message) ? 'recursion' : r.error ? 'error' : 'done'
+const cache = { code: null, program: null }
+function prepare (code) {
+  if (cache.code !== code) Object.assign(cache, { code, program: instrument(code) })
+  return cache.program
 }
 
-export function runCode ({ code, call, expect }) {
-  let program
-  try {
-    program = instrument(code)
-  } catch (e) {
-    return { status: 'syntax', line: e.loc?.line, message: e.message.replace(/ \(\d+:\d+\)$/, '') }
+export const jsTool = {
+  analyze (code) {
+    try { return { ...analyze(code), pointers: prepare(code).pointers } } catch (e) { return { syntax: true, line: e.loc?.line, message: clean(e) } }
+  },
+  cook (code, call, expect) {
+    try {
+      if (call) call = checkExpression(call)
+      if (expect) expect = checkExpression(expect)
+    } catch (e) { return { kind: 'syntax', field: true, message: clean(e) } }
+    const r = execute(prepare(code), call, { record: true, limit: LIMIT, ms: 1500 })
+    const kind = kindOf(r)
+    const out = { kind, steps: r.steps, hits: r.hits, recorded: r.recorded, ops: r.ops, logs: r.logs, line: r.recorded ? r.line : null }
+    if (kind === 'error') return { ...out, message: r.error?.message ?? String(r.error) }
+    if (kind !== 'done') return out
+    out.got = r.snapshot(r.value)
+    if (!expect) return out
+    const want = execute({ js: '', tables: [] }, expect, { limit: LIMIT })
+    if (want.error) return { kind: 'syntax', field: true, message: clean(want.error) }
+    return { ...out, want: want.snapshot(want.value), same: same(r.value, want.value) }
+  },
+  probe (code, call, n) {
+    const r = execute(prepare(code), call && `((n) => (${checkExpression(call)}))(${n})`, { limit: 2500000, ms: 500 })
+    return { kind: kindOf(r), ops: r.ops, space: r.space, message: r.error?.message }
   }
-  let want
-  try {
-    if (call?.trim()) call = checkExpression(call)
-    if (expect?.trim()) want = execute({ js: '', tables: [] }, checkExpression(expect), { limit: LIMIT }).value
-  } catch (e) {
-    return { status: 'syntax', field: true, message: e.message.replace(/ \(\d+:\d+\)$/, '') }
-  }
-  const r = execute(program, call, { record: true, limit: LIMIT, ms: 1500 })
-  const base = { steps: r.steps, hits: r.hits, total: r.recorded, ops: r.ops, logs: r.logs, pointers: program.pointers }
-  if (r.error instanceof Halt || r.error instanceof RangeError) return { ...base, status: 'stuck', line: r.line, frozen: frozenNames(r.steps), deep: r.error instanceof RangeError || r.steps.at(-1)?.stack.length > 500 }
-  if (r.error) return { ...base, status: 'error', line: r.line, message: r.error?.message ?? String(r.error) }
-  const result = { ...base, got: r.snapshot(r.value) }
-  if (!expect?.trim()) return { ...result, status: 'done' }
-  return { ...result, status: same(r.value, want) ? 'pass' : 'wrong', want: r.snapshot(want) }
-}
-
-export function measureGrowth ({ code, grow }) {
-  if (!grow?.trim()) return null
-  const program = instrument(code)
-  const expression = checkExpression(grow)
-  const sample = sizes => {
-    const points = []
-    for (const n of sizes) {
-      const r = execute(program, `(${expression})(${n})`, { limit: 2500000, ms: 500 })
-      if (r.error instanceof Halt || r.error instanceof RangeError) return { points, broke: n }
-      if (r.error) throw r.error
-      points.push({ n, ops: r.ops, space: r.space })
-    }
-    return { points, broke: null }
-  }
-  let { points, broke } = sample([16, 32, 64, 128, 256, 512, 1024])
-  const dense = points.length < 4
-  if (dense) ({ points, broke } = sample(Array.from({ length: 22 }, (_, i) => i + 3)))
-  if (points.length < 4) return { points, broke, time: null, space: null }
-  return { points, broke, time: fit(points.map(p => [p.n, p.ops]), dense), space: fit(points.map(p => [p.n, p.space]), dense) }
 }

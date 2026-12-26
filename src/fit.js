@@ -20,6 +20,8 @@ function miss (points, f) {
 // The simplest shape that explains the measurements about as well as the best one.
 export function fit (raw, dense = false) {
   const points = raw.map(([n, y]) => [n, y + 1])
+  const tail = points.slice(-4)
+  if (tail.every(p => p[1] === tail[0][1])) return '1'
   const shapes = [...SHAPES]
   if (dense) {
     const last = points.slice(-5)

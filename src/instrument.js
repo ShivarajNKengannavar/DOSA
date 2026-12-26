@@ -126,3 +126,44 @@ export function checkExpression (text) {
   if (text.slice(node.end).replace(/;\s*$/, '').trim()) throw new SyntaxError('Only one expression fits here')
   return text.slice(0, node.end)
 }
+
+const walk = (node, see) => { see(node); children(node).forEach(c => walk(c, see)) }
+const callee = n => n.type === 'CallExpression' || n.type === 'NewExpression' ? n.callee.name || n.callee.property?.name : null
+const literalKind = v => v?.type === 'ArrayExpression' && v.elements.length && v.elements.every(e => e?.type === 'Literal' || e?.type === 'UnaryExpression') ? 'list'
+  : v?.type !== 'Literal' ? null : typeof v.value === 'string' && v.value.length > 1 ? 'word' : Number.isInteger(v.value) ? 'int' : null
+
+// Describes the code well enough to choose an input for it.
+export function analyze (code) {
+  const tree = parse(code, { ecmaVersion: 'latest', locations: true })
+  const found = []
+  const loose = []
+  const literals = []
+  for (const s of tree.body) {
+    if (s.type === 'FunctionDeclaration') found.push({ name: s.id.name, node: s })
+    else if (s.type === 'ClassDeclaration') {
+      if (s.id.name === 'Solution') for (const m of s.body.body) if (m.type === 'MethodDefinition' && m.kind === 'method') found.push({ name: m.key.name, node: m.value, owner: 'Solution' })
+    } else if (s.type === 'VariableDeclaration') {
+      for (const d of s.declarations) {
+        if (d.init && isFunction(d.init)) { found.push({ name: d.id.name, node: d.init }); continue }
+        loose.push(d)
+        const kind = literalKind(d.init)
+        if (kind && d.id.name) literals.push({ name: d.id.name, kind, at: [d.init.start, d.init.end] })
+      }
+    } else loose.push(s)
+  }
+  const names = new Set([...found.map(f => f.name), 'Solution'])
+  const calls = node => { const set = new Set(); walk(node, n => set.add(callee(n))); return set }
+  const functions = found.map(({ name, node, owner }) => {
+    const params = node.params.filter(p => p.type === 'Identifier').map(p => p.name)
+    const uses = Object.fromEntries(params.map(p => [p, new Set()]))
+    walk(node.body, n => {
+      if (n.type === 'MemberExpression' && uses[n.object.name]) uses[n.object.name].add(n.computed ? '[]' : '.' + n.property.name)
+      if (n.type === 'MemberExpression' && n.computed && n.object.type === 'MemberExpression' && n.object.computed && uses[n.object.object.name]) uses[n.object.object.name].add('[][]')
+      if (n.type === 'ForOfStatement' && uses[n.right.name]) uses[n.right.name].add('each')
+      if (n.type === 'ForOfStatement' && n.right.type === 'MemberExpression' && n.right.computed && uses[n.right.object.name]) uses[n.right.object.name].add('each[]')
+      if (n.type === 'SpreadElement' && uses[n.argument.name]) uses[n.argument.name].add('each')
+    })
+    return { name, owner, params: params.map(p => ({ name: p, uses: [...uses[p]] })), helper: found.some(f => f.node !== node && calls(f.node).has(name)) }
+  })
+  return { functions, literals, callsOwn: loose.some(s => [...calls(s)].some(c => names.has(c))) }
+}

@@ -6,7 +6,7 @@ Type code and see what it really does: every step, where it breaks, and how one 
 
 ## Status
 
-The 3D intro and the live JavaScript kitchen work. Python is next, then Java and C++.
+The 3D intro works, and so does the live kitchen in JavaScript and Python. Java and C++ are not built yet.
 
 ## Watch the intro
 
@@ -16,15 +16,21 @@ Open `index.html` in a browser. Nothing to install. Press **Play with sound** fo
 
 Open `play.html`, or press **Start cooking** after the intro.
 
+- Start on a blank page, or search the menu: 28 recipes, each in both languages.
+- On a blank page, DOSA picks an input for your code, runs it and shows its time and space. It always says what it picked, and you can type your own.
+- Set a goal for time or space and see whether your code meets it.
 - Results update as you type. A golden dosa works; a burnt one is wrong, stuck or slow.
 - Step back and forth through the real run: variables, arrays, grids, linked lists, trees and calls.
-- **Bigger inputs** measures growth. `range(n)`, `reversed(n)` and `shuffled(n)` make test lists.
+- **Bigger inputs** measures growth. Type a call that uses `n`, such as `sort(shuffled(n))`. The input makers are `ordered`, `descending`, `shuffled`, `word`, `same`, `brackets`, `square`, `pairs`, `graph`, `linked` and `tree`.
 - Work saves in the browser. **Save file** keeps a permanent copy. Nothing is uploaded.
 
 What to know:
 
 - Big O here is estimated from real runs up to n = 1,024. It is a strong hint, not a proof.
-- Common built-ins such as `includes`, `slice`, `sort` and spread are charged for the values they go through. Others, such as joining strings with `+`, are not.
+- An input picked for you may not be your code's worst case. Try others in **Bigger inputs**.
+- Python is real CPython 3.14 inside the page. The first use loads about 8.5 MB from `dist/python.js`, and it works offline. `input()` and extra packages such as NumPy don't work.
+- Space counts what your code adds, not the input it was given.
+- Common built-ins such as `includes`, `slice`, `sort` and spread are charged for the values they go through. Others, such as joining strings with `+` in JavaScript, are not.
 - The first 2,000 steps can be replayed. Code is stopped after 200,000.
 - Async code is not supported yet.
 
@@ -50,9 +56,12 @@ npm test
 | File | What it holds |
 |---|---|
 | `src/instrument.js` | Adds the step recorder to your code |
-| `src/engine.js` | Runs, records and measures it |
+| `src/engine.js` | Runs and records JavaScript |
+| `src/py/dosa.py` | Does the same for Python |
+| `src/auto.js` | Picks an input when the boxes are empty |
+| `src/session.js`, `src/fit.js` | Judges a run and measures its growth |
 | `src/recipes.js` | The examples and their one-line changes |
-| `src/play.js`, `src/view.js`, `src/hero.js` | The kitchen screen and its 3D sign |
+| `src/play.js`, `src/view.js`, `src/menu.js`, `src/hero.js` | The kitchen screen, its menu and 3D sign |
 | `src/story.js` | The timing of every moment in the intro |
 | `src/main.js` | Intro characters, camera and overlay |
 | `src/shapes.js` | The 3D letters |
