@@ -9,7 +9,7 @@ h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: i
 .say strong { display: block; font-weight: 800; font-size: clamp(44px, min(10vw, 13vh), 132px); line-height: .95; letter-spacing: -.035em; text-wrap: balance; }
 .say span { display: block; margin: .7em auto 0; max-width: 32ch; font-weight: 500; font-size: clamp(19px, 2.1vw, 30px); line-height: 1.3; text-wrap: balance; }
 #bigo { top: 63%; }
-#tag { top: 74%; }
+#tag { top: 71%; }
 #tag strong { font-size: clamp(38px, min(6vw, 9vh), 84px); }
 
 #card { position: fixed; right: 5vw; top: 50%; width: min(43vw, 700px); margin-top: calc(min(43vw, 700px) * -.41); container-type: inline-size; visibility: hidden; }
@@ -38,8 +38,12 @@ button { min-height: 44px; padding: 0 18px; border: 0; border-radius: 22px; back
 button:hover { background: #4a3226; }
 button:focus-visible { outline: 3px solid #fff3dc; outline-offset: 3px; }
 .frozen nav { display: none; }
+#cook { position: fixed; left: 50%; bottom: max(3.2vh, env(safe-area-inset-bottom)); translate: -50% 0; padding: 17px 30px; border-radius: 32px; background: #d41505; color: #fff; font-weight: 700; font-size: 20px; line-height: 1; text-decoration: none; opacity: 0; visibility: hidden; transition: background .15s; }
+#cook:hover { background: #a90f02; }
+#cook:focus-visible { outline: 3px solid #fff3dc; outline-offset: 3px; }
 
 @media (max-aspect-ratio: 1/1) {
+  #cook { bottom: 15vh; }
   #bigo { top: 55%; }
   #tag { top: 62%; }
   #card { left: 50%; right: auto; top: 43%; margin: 0; width: min(92vw, 62vh); translate: -50% 0; }

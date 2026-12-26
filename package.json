@@ -5,12 +5,19 @@
   "description": "See what your code really does. DSA, made crisp.",
   "type": "module",
   "scripts": {
-    "build": "esbuild src/main.js --bundle --minify --format=iife --target=es2022 --loader:.woff2=dataurl --outfile=dist/intro.js",
+    "build": "node build.js",
     "test": "node --test"
   },
   "devDependencies": {
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.5",
     "@fontsource-variable/bricolage-grotesque": "^6.0.0",
     "@fontsource/jetbrains-mono": "^6.0.0",
+    "@lezer/highlight": "^1.2.5",
+    "acorn": "^8.19.2",
+    "codemirror": "^6.0.2",
     "esbuild": "^0.28.2",
     "three": "^0.188.0"
   }

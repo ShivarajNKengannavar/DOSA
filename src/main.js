@@ -429,6 +429,9 @@ function moveOverlay (t, state) {
 
   const tag = out(span(t, T.tag, T.tag + 0.6))
   $('tag').style.opacity = tag
+  const door = out(span(t, T.tag + 0.7, T.tag + 1.2))
+  $('cook').style.opacity = door
+  $('cook').style.visibility = door ? 'visible' : 'hidden'
   $('tag').style.transform = `translateY(${(1 - tag) * 26}px)`
 }
 

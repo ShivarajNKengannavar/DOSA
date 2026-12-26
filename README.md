@@ -2,17 +2,33 @@
 
 **DSA, made crisp.** Yes, the O is Big O.
 
-DOSA will show what your code really does: type it, watch each step, break it, and see exactly where it went wrong.
+Type code and see what it really does: every step, where it breaks, and how one changed line moves it from O(n) to O(n²).
 
 ## Status
 
-The 3D intro is ready. The live code editor is next, starting with JavaScript and Python.
+The 3D intro and the live JavaScript kitchen work. Python is next, then Java and C++.
 
 ## Watch the intro
 
 Open `index.html` in a browser. Nothing to install. Press **Play with sound** for the full version, and click the letters when it ends.
 
-## The numbers in it are real
+## Cook your own code
+
+Open `play.html`, or press **Start cooking** after the intro.
+
+- Results update as you type. A golden dosa works; a burnt one is wrong, stuck or slow.
+- Step back and forth through the real run: variables, arrays, grids, linked lists, trees and calls.
+- **Try bigger inputs** measures growth. `range(n)`, `reversed(n)` and `shuffled(n)` make test lists.
+- Work saves in the browser. **Save file** keeps a permanent copy. Nothing is uploaded.
+
+What to know:
+
+- Big O here is estimated from real runs up to n = 1,024. It is a strong hint, not a proof.
+- Common built-ins such as `includes`, `slice`, `sort` and spread are charged for the values they go through. Others, such as joining strings with `+`, are not.
+- The first 2,000 steps can be replayed. Code is stopped after 200,000.
+- Async code is not supported yet.
+
+## The numbers in the intro are real
 
 Checking 1,000 different numbers for a duplicate:
 
@@ -33,8 +49,12 @@ npm test
 
 | File | What it holds |
 |---|---|
-| `src/story.js` | The timing of every moment |
-| `src/main.js` | Characters, camera and overlay |
+| `src/instrument.js` | Adds the step recorder to your code |
+| `src/engine.js` | Runs, records and measures it |
+| `src/recipes.js` | The examples and their one-line changes |
+| `src/play.js`, `src/view.js` | The kitchen screen |
+| `src/story.js` | The timing of every moment in the intro |
+| `src/main.js` | Intro characters, camera and overlay |
 | `src/shapes.js` | The 3D letters |
 | `src/dosa.js` | Batter, golden and burnt dosa |
 | `src/sound.js` | All sound, made in code |
