@@ -53,6 +53,7 @@ def shuffled(n):
         a[i], a[j] = a[j], a[i]
     return mark(a)
 def word(n): return mark(''.join('abcdefghijklmnopqrstuvwxyz'[i % 26] for i in range(n)))
+def words(n): return mark([''.join('abcdefghijklmnopqrstuvwxyz'[k % 26] for k in (i, i * 7 + i // 26, i // 26)) for i in range(n)])
 def brackets(n): return mark(''.join('()'[i % 2] for i in range(n)))
 def same(n): return mark('a' * n)
 def square(n): return mark([mark([1] * n) for _ in range(n)])
@@ -179,7 +180,7 @@ def namespace():
     ns = {k: getattr(typing, k) for k in ('Any', 'Callable', 'Dict', 'Iterable', 'List', 'Optional', 'Set', 'Tuple', 'Union')}
     ns.update(ListNode=ListNode, TreeNode=TreeNode, deque=collections.deque, defaultdict=collections.defaultdict, Counter=collections.Counter,
               heapq=heapq, math=math, random=random, lru_cache=lru_cache, cache=functools.cache, inf=math.inf, collections=collections, functools=functools,
-              ordered=ordered, descending=descending, shuffled=shuffled, word=word, same=same, brackets=brackets, square=square, pairs=pairs, graph=graph, linked=linked, tree=tree,
+              ordered=ordered, descending=descending, shuffled=shuffled, word=word, words=words, same=same, brackets=brackets, square=square, pairs=pairs, graph=graph, linked=linked, tree=tree,
               _call=_call, _check=_check, _has=_has, _cut=_cut, _add=_add, _each=_each, print=say, input=no_input)
     ns['__name__'] = '__main__'
     return ns

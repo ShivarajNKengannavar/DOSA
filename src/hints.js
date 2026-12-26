@@ -13,6 +13,22 @@ const HINTS = {
     [/\.fill\(/, '⟦fill⟧ puts the same value in every place.'],
     [/\s\?\s[^:]+:/, '⟦a ? b : c⟧ means: if a is true use b, otherwise use c.']
   ],
+  java: [
+    ...BOTH,
+    [/\/ \d+\b(?![.\d])/, 'Between whole numbers, ⟦/⟧ drops anything after the decimal point.'],
+    [/\.charAt\(/, '⟦charAt⟧ reads one letter by its position, counted from 0.'],
+    [/- ''/, 'Letters are stored as numbers, so taking away a letter gives its distance from it.'],
+    [/\.getOrDefault\(/, '⟦getOrDefault⟧ looks up a key, and uses the second value if the key is missing.'],
+    [/Math\.max\(/, '⟦Math.max⟧ picks the biggest value.'],
+    [/Math\.min\(/, '⟦Math.min⟧ picks the smallest value.'],
+    [/MAX_VALUE/, '⟦MAX_VALUE⟧ is the biggest number this type can hold.'],
+    [/MIN_VALUE/, '⟦MIN_VALUE⟧ is the smallest number this type can hold.'],
+    [/copyOfRange\(/, '⟦copyOfRange⟧ copies from the first position up to, but not including, the second.'],
+    [/\bnew \w+\[(?!0\])\w[^\]]*\]/, 'A new array starts full of zeros (or ⟦false⟧ or ⟦null⟧), and its size never changes.'],
+    [/\((int|long|double|char)\) ?[\w(]/, 'A type in brackets turns the value into that type.'],
+    [/->/, '⟦->⟧ makes a small function: inputs on the left, what to do on the right.'],
+    [/\s\?\s[^:]+:/, '⟦a ? b : c⟧ means: if a is true use b, otherwise use c.']
+  ],
   py: [
     ...BOTH,
     [/[^/]\/\/[^/]/, '⟦//⟧ divides and rounds down to a whole number.'],
@@ -30,7 +46,7 @@ export function addHints (lines, code, lang) {
   const rows = code.split('\n')
   const out = {}
   for (const n in lines) {
-    const row = (rows[n - 1] || '').replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""').replace(lang === 'py' ? /#.*/ : /\/\/.*/, '')
+    const row = (rows[n - 1] || '').replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, m => m[0] + m[0]).replace(lang === 'py' ? /#.*/ : /\/\/.*/, '')
     out[n] = [lines[n], ...HINTS[lang].filter(([test]) => test.test(row)).slice(0, 2).map(([, text]) => text)].join(' ')
   }
   return out

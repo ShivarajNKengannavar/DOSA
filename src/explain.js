@@ -2,15 +2,28 @@ import { parse } from 'acorn'
 
 const isFunction = n => /Function/.test(n?.type)
 const COMPARE = { '===': 'equals', '==': 'equals', '!==': 'is different from', '!=': 'is different from', '<': 'is less than', '>': 'is greater than', '<=': 'is at most', '>=': 'is at least' }
+const HAS = ['has', 'includes', 'contains', 'containsKey']
+const EMPTY = [
+  [/^(Linked|Tree)?(Hash)?Set$/, 'set', 'A set keeps each value only once.'],
+  [/^(Linked)?HashMap$/, 'map', 'A map remembers a value for each key.'],
+  [/^TreeMap$/, 'map', 'This kind of map keeps its keys in order.'],
+  [/^PriorityQueue$/, 'priority queue', 'It always hands out the smallest item first, unless told otherwise.'],
+  [/^ArrayDeque$/, 'stack or queue', 'Items can go in and out at both ends.'],
+  [/^Stack$/, 'stack', 'The last item in is the first one out.'],
+  [/^(ArrayList|LinkedList)$/, 'list'],
+  [/^StringBuilder$/, 'text builder', 'It joins pieces of text without copying them each time.']
+]
+const JAVA_TAKES = { pop: 'top', poll: 'next', pollFirst: 'first', removeFirst: 'first', pollLast: 'last', removeLast: 'last' }
 const lower = s => s[0] === '⟦' ? s : s[0].toLowerCase() + s.slice(1)
 
 // Says what each line does in plain words. Code inside a sentence is wrapped in ⟦ ⟧.
-export function explain (code) {
+export function explain (code, tree = parse(code, { ecmaVersion: 'latest', locations: true })) {
   const lines = {}
   const c = n => {
     const text = code.slice(n.start, n.end).replace(/\s+/g, ' ')
     return `⟦${text.length > 70 ? text.slice(0, 69) + '…' : text}⟧`
   }
+  const java = !!tree.java
   const add = (node, text) => { const l = node.loc.start.line; lines[l] = lines[l] ? `${lines[l]} ${text}` : text }
   const and = list => list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`
   const method = n => n?.type === 'CallExpression' && n.callee.type === 'MemberExpression' && !n.callee.computed ? n.callee.property.name : null
@@ -20,14 +33,21 @@ export function explain (code) {
       const mixed = [n.left, n.right].some(x => x.type === 'LogicalExpression' && x.operator !== n.operator)
       if (!mixed) return `${cond(n.left)}, ${n.operator === '&&' ? 'and' : 'or'} ${cond(n.right)}`
     }
+    if (n.type === 'BinaryExpression' && java && n.right.value === null && n.right.type === 'Literal') return `${c(n.left)} is ${n.operator === '!=' ? 'not ' : ''}⟦null⟧`
     if (n.type === 'BinaryExpression' && COMPARE[n.operator]) return `${c(n.left)} ${COMPARE[n.operator]} ${c(n.right)}`
-    if (['has', 'includes'].includes(method(n)) && n.arguments[0]) return `${c(n.callee.object)} contains ${c(n.arguments[0])}`
+    if (java && method(n) === 'isEmpty') return `${c(n.callee.object)} is empty`
+    if (java && method(n) === 'equals' && n.arguments[0]) return `${c(n.callee.object)} equals ${c(n.arguments[0])}`
+    if (HAS.includes(method(n)) && n.arguments[0]) return `${c(n.callee.object)} contains ${c(n.arguments[0])}`
     if (n.type === 'UnaryExpression' && n.operator === '!') {
       const a = n.argument
-      if (['has', 'includes'].includes(method(a)) && a.arguments[0]) return `${c(a.callee.object)} does not contain ${c(a.arguments[0])}`
+      if (java && method(a) === 'isEmpty') return `${c(a.callee.object)} is not empty`
+      if (java && method(a) === 'equals') return `${c(a.callee.object)} is different from ${c(a.arguments[0])}`
+      if (java && a.type === 'Identifier') return `${c(a)} is false`
+      if (HAS.includes(method(a)) && a.arguments[0]) return `${c(a.callee.object)} does not contain ${c(a.arguments[0])}`
       if (['Identifier', 'MemberExpression'].includes(a.type)) return `${c(a)} is empty, zero or false`
       return `${c(a)} is false`
     }
+    if (java) return `${c(n)} is true`
     if (n.type === 'MemberExpression' && ['length', 'size'].includes(n.property.name)) return `${c(n)} is not zero`
     if (n.type === 'Identifier' || n.type === 'MemberExpression') return `${c(n)} is not empty, zero or false`
     return `${c(n)} is true`
@@ -42,6 +62,14 @@ export function explain (code) {
     if (v.type === 'NewExpression' && !v.arguments.length && v.callee.name === 'Set') return `Make an empty set called ${name}. A set keeps each value only once.`
     if ((v.type === 'NewExpression' && !v.arguments.length && v.callee.name === 'Map') || (v.type === 'ObjectExpression' && !v.properties.length)) return `Make an empty map called ${name}. A map remembers a value for each key.`
     if (v.type === 'ArrayExpression' && !v.elements.length) return `Make an empty list called ${name}.`
+    if (java) {
+      const kind = v.type === 'NewExpression' && !v.arguments.length && !v.body && EMPTY.find(([test]) => test.test(v.callee.name))
+      if (kind) return `Make an empty ${kind[1]} called ${name}.${kind[2] ? ' ' + kind[2] : ''}`
+      if (v.type === 'NewArray' && v.sizes.length && !v.init) return v.sizes.length > 1 ? `Make a grid called ${name} with ${v.sizes.map(c).join(' by ')} places.` : `Make an array called ${name} with ${c(v.sizes[0])} ${v.sizes[0].value === 1 ? 'place' : 'places'}.`
+      if (JAVA_TAKES[method(v)] && !v.arguments.length) return `Take the ${JAVA_TAKES[method(v)]} item off ${c(v.callee.object)} and call it ${name}.`
+      if (method(v) === 'charAt' && v.arguments.length === 1) return `Read the letter at position ${c(v.arguments[0])} of ${c(v.callee.object)} and call it ${name}.`
+      if (start && ['NewArray', 'NewExpression'].includes(v.type)) return `Make ${c(v)} and call it ${name}.`
+    }
     if (method(v) === 'pop') return `Take the last item off ${c(v.callee.object)} and call it ${name}.`
     if (method(v) === 'shift') return `Take the first item off ${c(v.callee.object)} and call it ${name}.`
     if (v.type === 'Literal' && v.value === null) return `${start ? 'Start' : 'Set'} ${name} ${start ? 'as' : 'to'} ⟦null⟧, which means nothing.`
@@ -67,6 +95,26 @@ export function explain (code) {
     if (n.type === 'CallExpression') {
       const args = n.arguments.map(c)
       const on = n.callee.type === 'MemberExpression' ? c(n.callee.object) : ''
+      if (on === '⟦System.out⟧') return method(n) === 'print' ? `Print ${and(args)} without starting a new line.` : `Print ${and(args) || 'an empty line'}.`
+      if (java) {
+        const name = method(n)
+        if (['⟦Arrays⟧', '⟦Collections⟧'].includes(on)) {
+          if (name === 'sort') return `Sort ${args[0]} in place${args[1] ? `, in the order set by ${args[1]}` : ''}.`
+          if (name === 'reverse') return `Turn ${args[0]} back to front.`
+          if (name === 'fill' && args.length === 2) return `Fill ${args[0]} with ${args[1]}.`
+          if (name === 'swap') return `Swap the items at positions ${args[1]} and ${args[2]} of ${args[0]}.`
+          return `Call ${c(n)}.`
+        }
+        if (n.callee.type === 'Super') return 'Set up the parts that come from the parent class.'
+        if (n.callee.type === 'ThisExpression') return 'Hand over to another way of making this object.'
+        if (args.length === 0 && JAVA_TAKES[name]) return `Take the ${JAVA_TAKES[name]} item off ${on}.`
+        if (args.length === 1 && name === 'push') return `Put ${args[0]} on top of ${on}.`
+        if (args.length === 1 && ['offer', 'addLast', 'offerLast', 'append'].includes(name)) return `Add ${args[0]} to the end of ${on}.`
+        if (args.length === 1 && ['addFirst', 'offerFirst'].includes(name)) return `Add ${args[0]} to the front of ${on}.`
+        if (args.length === 2 && name === 'put') return `Remember ${args[1]} in ${on} under the key ${args[0]}.`
+        if (args.length === 2 && name === 'add') return `Add ${args[1]} to ${on} at position ${args[0]}. Every item after it moves along.`
+        if (args.length === 1 && name === 'remove') return `Remove ${args[0]} from ${on}.`
+      }
       if (on === '⟦console⟧') return `Print ${and(args) || 'an empty line'}.`
       switch (args.length || ['pop', 'shift', 'sort', 'reverse', 'clear'].includes(method(n)) ? method(n) : '') {
         case 'push': return `Add ${and(args)} to the end of ${on}.`
@@ -84,9 +132,10 @@ export function explain (code) {
     return `Run ${c(n)}.`
   }
 
-  const SIMPLE = /^(Return|Break|Continue|Throw|Expression)Statement$/
+  const SIMPLE = /^(Return|Break|Continue|Throw|Expression|Yield)Statement$/
   function simple (n) {
     if (n.type === 'ReturnStatement') return n.argument ? `Give back ${c(n.argument)} and leave this function.` : 'Leave this function.'
+    if (n.type === 'YieldStatement') return `Use ${c(n.argument)} as the result.`
     if (n.type === 'BreakStatement') return 'Stop the loop here.'
     if (n.type === 'ContinueStatement') return 'Skip the rest and start the next round of the loop.'
     if (n.type === 'ThrowStatement') return `Stop with an error: ${c(n.argument)}.`
@@ -113,7 +162,18 @@ export function explain (code) {
         for (const d of n.declarations) { add(d, store(d.id, d.init, true)); if (isFunction(d.init)) inside(d.init) }
         return
       case 'FunctionDeclaration': say(defined(n.id.name, n)); return inside(n)
+      case 'MethodDefinition':
+        say(n.kind === 'constructor' ? `Say how a new object is made${n.value.params.length ? `, from ${and(n.value.params.map(c))}` : ''}. This runs each time ⟦new⟧ is used.` : n.value.body ? defined(n.key.name, n.value) : `Promise a function called ⟦${n.key.name}⟧. Other classes say what it does.`)
+        return inside(n.value)
+      case 'FieldDeclaration':
+        for (const d of n.declarations) add(d, d.init ? store(d.id, d.init, true) : `Every object of this class has its own ${c(d.id)}.`)
+        return
+      case 'Initializer': case 'Compact': return visit(n.block)
       case 'ClassDeclaration':
+        if (java) {
+          say({ record: `Describe a small fixed group of values called ⟦${n.id.name}⟧.`, enum: `List every value a ⟦${n.id.name}⟧ can have.`, interface: `List what every ⟦${n.id.name}⟧ must be able to do.` }[n.kind] || `Describe a kind of object called ⟦${n.id.name}⟧.`)
+          return n.body.body.forEach(m => visit(m))
+        }
         say(`Describe a kind of object called ⟦${n.id.name}⟧.`)
         for (const m of n.body.body) if (isFunction(m.value)) { add(m, defined(m.key.name || m.key.value, m.value)); inside(m.value) }
         return
@@ -124,7 +184,7 @@ export function explain (code) {
         if (n.alternate) visit(n.alternate, n.alternate.type === 'BlockStatement' ? '' : 'Otherwise, ')
         return
       }
-      case 'WhileStatement': say(oneLine(n) ? `Loop: repeat for as long as ${cond(n.test)}.` : `Keep repeating the lines inside for as long as ${cond(n.test)}.`); return round(n)
+      case 'WhileStatement': say(n.test.value === true ? 'Keep repeating the lines inside until something in them stops the loop.' : oneLine(n) ? `Loop: repeat for as long as ${cond(n.test)}.` : `Keep repeating the lines inside for as long as ${cond(n.test)}.`); return round(n)
       case 'DoWhileStatement': say(`Do the lines inside once, then repeat for as long as ${cond(n.test)}.`); return visit(n.body)
       case 'ForStatement': {
         const d = n.init?.type === 'VariableDeclaration' && n.init.declarations.length === 1 && n.init.declarations[0]
@@ -135,10 +195,10 @@ export function explain (code) {
       case 'ForOfStatement': say(`Take each item of ${c(n.right)} in turn and call it ${c(n.left.declarations?.[0].id || n.left)}.`); return round(n)
       case 'ForInStatement': say(`Take each key of ${c(n.right)} in turn and call it ${c(n.left.declarations?.[0].id || n.left)}.`); return round(n)
       case 'SwitchStatement': say(`Look at ${c(n.discriminant)} and jump to the matching case.`); return n.cases.forEach(k => k.consequent.forEach(s => visit(s)))
-      case 'TryStatement': say('Try the lines inside. If one breaks, carry on from the ⟦catch⟧ part.'); return [n.block, n.handler?.body, n.finalizer].forEach(b => b && visit(b))
+      case 'TryStatement': say('Try the lines inside. If one breaks, carry on from the ⟦catch⟧ part.'); return [n.block, ...(n.handlers || [n.handler]).map(h => h?.body), n.finalizer].forEach(b => b && visit(b))
       case 'LabeledStatement': return visit(n.body)
     }
   }
-  parse(code, { ecmaVersion: 'latest', locations: true }).body.forEach(s => visit(s))
+  tree.body.forEach(s => visit(s))
   return lines
 }

@@ -4,7 +4,8 @@ const TESTS = {
   listy: /^(\[\]|each|\.(length|push|pop|sort|map|filter|forEach|reduce|slice|append|includes|indexOf|size))$/
 }
 
-export function kindOf ({ name, uses = [], hint = '' }) {
+export function kindOf ({ name, kind, uses = [], hint = '' }) {
+  if (kind) return kind
   const has = u => uses.includes(u)
   if (/ListNode/.test(hint) || has('.next')) return 'linked'
   if (/TreeNode/.test(hint) || has('.left') || has('.right')) return 'tree'
@@ -20,6 +21,7 @@ export function kindOf ({ name, uses = [], hint = '' }) {
 }
 
 const HELPER = { linked: 'linked', tree: 'tree', graph: 'graph', grid: 'square', pairs: 'pairs' }
+const FIXED = { words: ['["eat", "tea", "tan", "ate", "nat"]', 'words(n)'], flag: ['true', 'true'], letter: ["'a'", "'a'"], none: ['null', 'null'] }
 const SMALL = { linked: 5, tree: 7, graph: 5, grid: 3, pairs: 3 }
 
 function build (fn, kinds, lang) {
@@ -32,17 +34,18 @@ function build (fn, kinds, lang) {
     let pair
     if (kind === 'list') pair = sorted ? ['[1, 3, 4, 7, 9]', 'ordered(n)'] : ['[4, 2, 5, 1, 3]', 'shuffled(n)']
     else if (kind === 'word') pair = ['"banana"', 'word(n)']
+    else if (FIXED[kind]) pair = FIXED[kind]
     else if (HELPER[kind]) pair = [`${HELPER[kind]}(${SMALL[kind]})`, `${HELPER[kind]}(n)`]
     else if (!boxed) pair = ['6', 'n']
     else if (/^(lo|low|left|l|start|begin|i|src|source|from|r|c|row|col|u|v|node)$/i.test(p.name)) pair = ['0', '0']
     else if (/^(hi|high|right|end|r)$/i.test(p.name)) pair = ['4', 'n - 1']
     else if (/^(n|size|length|len|count)$/i.test(p.name)) pair = ['5', 'n']
-    else if (/^(k|steps|window|w|times)$/i.test(p.name)) pair = ['2', lang === 'py' ? 'n // 2' : 'Math.floor(n / 2)']
+    else if (/^(k|steps|window|w|times)$/i.test(p.name)) pair = ['2', { py: 'n // 2', java: 'n / 2' }[lang] || 'Math.floor(n / 2)']
     else pair = ['3', 'n']
     run.push(pair[0])
     grow.push(pair[1])
   })
-  const head = fn.owner ? `${lang === 'py' ? '' : 'new '}${fn.owner}().${fn.name}` : fn.name
+  const head = fn.head || (fn.owner ? `${lang === 'py' ? '' : 'new '}${fn.owner}().${fn.name}` : fn.name)
   return { run: `${head}(${run.join(', ')})`, grow: `${head}(${grow.join(', ')})` }
 }
 

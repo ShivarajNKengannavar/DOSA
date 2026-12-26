@@ -83,7 +83,7 @@ function draw (v, old, marks) {
 
 const count = (n, one, many = one + 's') => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
 function describe (v) {
-  if (v.k === 'p') return v.t === 'number' ? 'a number' : /^(true|false)$/i.test(v.v) ? 'true or false' : /^(null|undefined|None)$/.test(v.v) ? 'nothing' : /^['"]/.test(v.v) ? 'text' : 'a value'
+  if (v.k === 'p') return v.t === 'number' ? 'a number' : v.t === 'char' ? 'one letter or symbol' : /^(true|false)$/i.test(v.v) ? 'true or false' : /^(null|undefined|None)$/.test(v.v) ? 'nothing' : /^['"]/.test(v.v) ? 'text' : 'a value'
   if (v.k === 'a') return v.items.length && v.items.every(x => x.k === 'a') ? `a list of ${count(v.n, 'row')}` : v.n ? `a list of ${count(v.n, 'item')}` : 'an empty list'
   if (v.k === 's') return v.n ? `a set of ${count(v.n, 'value')}, each kept once` : 'an empty set'
   if (v.k === 'm') return v.n ? `a map of ${count(v.n, 'pair')}: key → value` : 'an empty map'

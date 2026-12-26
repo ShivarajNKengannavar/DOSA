@@ -1,0 +1,34 @@
+ArrayIndexOutOfBoundsException: Index 3 out of bounds for length 3
+ArrayIndexOutOfBoundsException: Index -1 out of bounds for length 3
+NullPointerException
+ArithmeticException: / by zero
+ClassCastException
+IndexOutOfBoundsException: Index 9 out of bounds for length 3
+ConcurrentModificationException: null
+ConcurrentModificationException: null
+UnsupportedOperationException: null
+NoSuchElementException: null
+NoSuchElementException: null
+EmptyStackException: null
+NumberFormatException: For input string: "12x"
+StringIndexOutOfBoundsException: Range [5, 3) out of bounds for length 3
+StringIndexOutOfBoundsException: Index 3 out of bounds for length 3
+NoSuchElementException: null
+IllegalStateException: mine
+NegativeArraySizeException: -1
+IndexOutOfBoundsException: Index 99 out of bounds for length 3
+UnsupportedOperationException: null
+NoSuchElementException: null
+NoSuchElementException: No value present
+IllegalArgumentException: fromIndex(2) > toIndex(1)
+RuntimeException: null
+NumberFormatException: For input string: ""
+NoSuchElementException: null
+StringIndexOutOfBoundsException: Index 4 out of bounds for length 1
+ArithmeticException: integer overflow
+ConcurrentModificationException: null
+f0 f1 f2 6
+fin
+java.lang.Exception: in
+deep
+bad7Main$Mine: bad

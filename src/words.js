@@ -22,7 +22,7 @@ export const GLOSSARY = [
 
 export const MAKERS = [
   ['ordered(n)', 'a list: 0, 1, 2 and so on'], ['descending(n)', 'a list from n down to 1'], ['shuffled(n)', 'a list in mixed order'],
-  ['word(n)', 'text with n letters'], ['same(n)', 'text with one letter repeated'], ['brackets(n)', 'text made of ()()'],
+  ['word(n)', 'text with n letters'], ['words(n)', 'a list of n short words'], ['same(n)', 'text with one letter repeated'], ['brackets(n)', 'text made of ()()'],
   ['square(n)', 'a grid with n rows and n columns'], ['pairs(n)', 'a list of n pairs'], ['graph(n)', 'n connected points'],
   ['linked(n)', 'a linked list'], ['tree(n)', 'a balanced tree']
 ]
@@ -33,6 +33,17 @@ const ERRORS = [
   [/'NoneType' object has no attribute '(.+?)'/, m => `The code asked for ⟦.${m[1]}⟧ on something that is None, which means nothing. Check for that case first.`],
   [/(?:name '(.+?)' is not defined|(\S+) is not defined)/, m => `Nothing called ⟦${m[1] || m[2]}⟧ exists here. Check the spelling, or create it first.`],
   [/(\S+) is not a function/, m => `⟦${m[1]}⟧ is being called like a function, but it isn’t one. Check the spelling.`],
+  [/Cannot (?:read|assign) field "(.+?)" because "(.+?)"/, m => `The code asked for ⟦.${m[1]}⟧ on ⟦${m[2]}⟧, but ⟦${m[2]}⟧ is null, which means nothing. Check for that case first.`],
+  [/Cannot invoke "(?:[\w.]*\.)?(\w+)\(\)" because (?:the return value of )?"(.+?)" is null/, m => `The code used ⟦${m[2]}⟧, but it is null, which means nothing. Check for that case first.`],
+  [/^NullPointerException/, () => 'The code used something that is null, which means nothing. Check for that case first.'],
+  [/Index (-?\d+) out of bounds for length (\d+)/, m => m[2] === '0' ? `The code asked for position ${m[1]}, but there is nothing in it.` : `The code asked for position ${m[1]}, but there are only ${m[2]} places, numbered 0 to ${m[2] - 1}.`],
+  [/^ConcurrentModification/, () => 'The code added or removed items while looping over the same collection. Change a copy, or do it after the loop.'],
+  [/^(EmptyStack|NoSuchElement)/, () => 'The code tried to take an item from something empty. Check that it isn’t empty first.'],
+  [/^NumberFormat/, () => 'The code tried to turn text into a number, but the text isn’t a number.'],
+  [/^ClassCast/, () => 'The code treated a value as a type it isn’t.'],
+  [/^UnsupportedOperation/, () => 'This collection can’t be changed. ⟦List.of⟧ and ⟦Arrays.asList⟧ make lists of a fixed size. Copy it into a ⟦new ArrayList<>(...)⟧ first.'],
+  [/^NegativeArraySize/, () => 'An array can’t have fewer than 0 places.'],
+  [/\/ by zero/, () => 'The code tried to divide by zero.'],
   [/index out of range/, () => 'The code asked for a position that doesn’t exist. Positions start at 0, so the last one is the length minus 1.'],
   [/^KeyError/, () => 'The code looked up a key that isn’t there.'],
   [/ZeroDivision/, () => 'The code tried to divide by zero.'],

@@ -1,0 +1,21 @@
+[APPLE, BANANA, DATE, KIWI, PLUM]
+{3=[fig], 4=[kiwi, plum, date], 5=[apple], 6=[banana]}
+{p=1, a=1, b=1, d=1, f=1, k=1}
+26 6 [1, 4, 9, 16, 25]
+[n0, n1, n2, n3]
+321
+10 3 truefalse [fig, apple]kiwi
+2.0 [4, 6][1, 2, 4, 8, 16, 32]
+3 2 3OptionalInt[5]
+[4, 3, 5, 6, 4, 4]{false=[kiwi, fig, plum, date], true=[apple, banana]}
+b1 c2 a3 
+[a=3, c=2, b=1]
+a
+8 7
+5supfalsetrue
+run
+9
+kiwifigapplebananaplumdate
+h.e.l.l.o
+Optional.empty Optional[5]false
+4.33

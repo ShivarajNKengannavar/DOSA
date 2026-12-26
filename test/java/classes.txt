@@ -1,0 +1,29 @@
+shape Circle 12.566370614359172 Circle[r=2.0]
+square 9.0 Sq3
+n 0.0 Named[name=n]
+3 Point[x=1, y=2]true3339
+true
+TUE 1WED1[MON, TUE, WED]true1
+t
+w
+mid3
+2
+7 2
+a1
+9x
+12 2
+6
+[1, 3]
+[c, b, a]
+20
+6
+int 6
+falsetrue truefalse falsetrue falsefalse falsefalse falsefalse falsetrue 
+6
+hi kid0!hi kid1!
+[Bob20, Amy30, Zed30]
+[Amy30, Bob20, Zed30]
+[Bob20, Zed30, Amy30]
+true false true
+9
+00 10 [static]

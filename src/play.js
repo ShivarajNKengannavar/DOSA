@@ -2,10 +2,11 @@ import { basicSetup, EditorView } from 'codemirror'
 import { Compartment, EditorState, StateEffect, StateField, RangeSetBuilder } from '@codemirror/state'
 import { Decoration, GutterMarker, gutter } from '@codemirror/view'
 import { javascript } from '@codemirror/lang-javascript'
+import { java } from '@codemirror/lang-java'
 import { python } from '@codemirror/lang-python'
 import { HighlightStyle, syntaxHighlighting, indentUnit } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
-import { recipes, applyTry, triesFor, forLang } from './recipes.js'
+import { recipes, applyTry, triesFor, forLang, swapFor } from './recipes.js'
 import { drawStep, changes, brief, h, rich } from './view.js'
 import { drawCost, drawGuide, drawMakers } from './cost.js'
 import { bigO, GLOSSARY, ORDERS, plain } from './words.js'
@@ -51,11 +52,13 @@ const colours = HighlightStyle.define([
   { tag: [tags.number, tags.bool, tags.null], color: '#ffd166' },
   { tag: tags.comment, color: '#a08c7d', fontStyle: 'italic' },
   { tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], color: '#8fd3ff' },
+  { tag: [tags.typeName, tags.standard(tags.typeName), tags.className], color: '#7fe0cf' },
   { tag: tags.definition(tags.variableName), color: '#fff3dc' }
 ])
 
 const language = new Compartment()
-const speak = lang => lang === 'py' ? [python(), indentUnit.of('    ')] : [javascript(), indentUnit.of('  ')]
+const NAMES = { js: 'JavaScript', py: 'Python', java: 'Java' }
+const speak = lang => ({ js: [javascript(), indentUnit.of('  ')], py: [python(), indentUnit.of('    ')], java: [java(), indentUnit.of('    ')] })[lang]
 
 const editor = new EditorView({
   parent: $('editor'),
@@ -75,7 +78,7 @@ let job = 0
 let debounce = 0
 let guard = 0
 let patience = 0
-const cooks = { js: { worker: null, busy: false }, py: { worker: null, busy: false, ready: false } }
+const cooks = { js: { worker: null, busy: false }, java: { worker: null, busy: false }, py: { worker: null, busy: false, ready: false } }
 
 const blob = text => URL.createObjectURL(new Blob([text], { type: 'text/javascript' }))
 
@@ -83,7 +86,7 @@ function hire (lang) {
   const c = cooks[lang]
   c.worker?.terminate()
   c.busy = c.ready = false
-  c.worker = lang === 'js' ? new Worker(blob(WORKER_SOURCE)) : new Worker(blob(window.DOSA_PYTHON.worker))
+  c.worker = new Worker(blob(lang === 'py' ? window.DOSA_PYTHON.worker : WORKER_SOURCE))
   if (lang === 'py') c.worker.postMessage({ parts: window.DOSA_PYTHON.parts })
   if (lang === 'py') c.worker.onerror = e => { if (!c.ready) say('bad', 'Python couldn’t start', e.message || 'This browser may be too old.') }
   c.worker.onmessage = ({ data }) => {
@@ -129,8 +132,8 @@ async function cook () {
     if (!c.worker) hire('py')
     return
   }
-  // JavaScript restarts instantly. Python is slow to start, so it finishes its current run and takes the newest code.
-  if (lang === 'js' && (!c.worker || c.busy)) hire('js')
+  // JavaScript and Java restart instantly. Python is slow to start, so it finishes its current run and takes the newest code.
+  if (lang !== 'py' && (!c.worker || c.busy)) hire(lang)
   job++
   c.busy = true
   clearTimeout(guard)
@@ -154,7 +157,7 @@ function receive (run) {
     document.body.classList.add('stale')
     hero.cook(0)
     patience = setTimeout(() => {
-      say('typing', run.field ? 'One of the boxes under your code isn’t finished' : run.line ? `Can’t read line ${run.line} yet` : 'Can’t read this yet', run.message, 'Something is unfinished or misspelt, such as a missing bracket or quote. DOSA runs your code as soon as it can read it.')
+      say('typing', run.field ? 'One of the boxes under your code isn’t finished' : run.line ? `Can’t read line ${run.line} yet` : 'Can’t read this yet', run.message, /cannot be|cannot find|lossy|cannot assign|might not|missing return|effectively final|given types|dereferenced|operand types/.test(run.message) ? 'Java checks names and types before it runs anything, so nothing has run yet.' : 'Something is unfinished or misspelt, such as a missing bracket or quote. DOSA runs your code as soon as it can read it.')
       if (!run.field && run.line) editor.dispatch({ effects: setMarks.of({ line: run.line, kind: 'bad', hits: {} }) })
     }, 1300)
     return
@@ -170,7 +173,8 @@ function receive (run) {
   const ran = call ? `DOSA ran ⟦${call}⟧` : 'DOSA ran your code'
   if (!code().trim()) say('typing', 'Write some code', 'Type or paste anything on this page.', 'DOSA runs it as you type, then shows every step, the time and the space.')
   else if (run.status === 'pass') say('good', 'It works', `${ran} and got ⟦${brief(run.got)}⟧, which is the right answer.`)
-  else if (run.status === 'done') say('good', 'It runs', call ? `${ran} and got ⟦${brief(run.got)}⟧.` : `${ran} to the end.`, 'Nothing went wrong. To have the answer checked too, fill in “It should give”.')
+  else if (run.status === 'done' && !run.total) say('typing', 'Nothing has run yet', 'DOSA read your code, but nothing in it was called.', 'Call your code in the “Run this” box' + (state.lang === 'java' ? ', or add a ⟦main⟧ method.' : '.'))
+  else if (run.status === 'done') say('good', 'It runs', call && run.got ? `${ran} and got ⟦${brief(run.got)}⟧.` : `${ran} to the end.`, 'Nothing went wrong. To have the answer checked too, fill in “It should give”.')
   else if (run.status === 'wrong') say('bad', 'Wrong answer', `${ran} and got ⟦${brief(run.got)}⟧. It should be ⟦${brief(run.want)}⟧.`, 'The code ran to the end, so nothing is misspelt. The logic is off. Go back through the steps to find where it first goes wrong.')
   else if (run.status === 'error') say('bad', run.line ? `It broke on line ${run.line}` : 'It broke before it started', run.message, plain(run.message))
   else if (run.status === 'stuck') {
@@ -257,7 +261,7 @@ function drawLines () {
     const n = i + 1
     if (!lines[n] && !hits[n]) return []
     const times = hits[n] || 0
-    const setup = !times && /^Set up a function|^Describe a kind/.test(lines[n] || '')
+    const setup = !times && /^(Set up a function|Describe a|Every object|Say how|Promise a|List )/.test(lines[n] || '')
     const top = times === most && most > 1
     const bar = h('i')
     bar.style.width = `${most ? Math.max(times ? 4 : 0, times / most * 100) : 0}%`
@@ -356,7 +360,7 @@ $('back').onclick = () => { pause(); go(state.at - 1) }
 $('next').onclick = () => { pause(); go(state.at + 1) }
 $('slider').oninput = e => { pause(); go(Number(e.target.value)) }
 
-const STARTER = { js: '', py: '' }
+const STARTER = { js: '', py: '', java: '' }
 const recipeOf = id => recipes.find(r => r.id === id)
 
 function drawTries () {
@@ -366,7 +370,7 @@ function drawTries () {
   $('tries').replaceChildren(...tries.map(t => {
     const next = applyTry(original, t, state.lang)
     const on = code() === next
-    const [from, to] = state.lang === 'py' ? [t.pyFrom ?? t.from, t.pyTo ?? t.to] : [t.from, t.to]
+    const [from, to] = swapFor(t, state.lang)
     const line = original.slice(0, original.indexOf(from)).split('\n').length
     const b = h('button', on ? '' : 'solid', on ? 'Put it back' : 'Try this')
     b.type = 'button'
@@ -386,7 +390,9 @@ const fresh = (id, lang) => {
   const r = recipeOf(id)
   return r ? { code: r[lang], call: forLang(r.call, lang), expect: forLang(r.expect, lang), grow: r.grow } : { code: STARTER[lang] }
 }
-const titleOf = (id, text) => recipeOf(id)?.name || /(?:function|def)\s+(\w+)/.exec(text || '')?.[1] || /(?:const|let)\s+(\w+)\s*=\s*(?:\(|\w+\s*=>)/.exec(text || '')?.[1] || 'Untitled page'
+const JAVA_NAME = /\b(?:class|record)\s+(?!Solution\b|Main\b)([A-Z]\w*)|^\s*(?:(?:public|private|static|final)\s+)*[\w.]+(?:<[\w<>, .]+>)?(?:\[\])*\s+(?!main\b)([a-z]\w*)\s*\([^)]*\)\s*\{/m
+const javaName = text => { const m = JAVA_NAME.exec(text || ''); return m && (m[1] || m[2]) }
+const titleOf = (id, text) => recipeOf(id)?.name || /(?:function|def)\s+(\w+)/.exec(text || '')?.[1] || /(?:const|let)\s+(\w+)\s*=\s*(?:\(|\w+\s*=>)/.exec(text || '')?.[1] || javaName(text) || 'Untitled page'
 
 function open (id, lang, doc = read().docs?.[`${id}:${lang}`] || fresh(id, lang)) {
   Object.assign(state, { id, lang, order: null, previous: null, goal: doc.goal || {}, growth: null, run: null })
@@ -422,12 +428,12 @@ function save () {
   try {
     const all = read()
     localStorage.setItem(STORE, JSON.stringify({ last: [state.id, state.lang], docs: { ...all.docs, [`${state.id}:${state.lang}`]: doc() } }))
-    $('saved').textContent = 'Saved in this browser'
+    $('saved').textContent = 'Saved here'
   } catch { $('saved').textContent = 'Can’t save here. Use Files.' }
 }
 
 const pages = () => Object.entries(read().docs || {}).filter(([k, d]) => k.startsWith('page-') && d.code?.trim())
-  .map(([k, d]) => ({ id: k, title: `${titleOf('', d.code)}${k.endsWith(':py') ? ' (Python)' : ''}`, time: d.time, space: d.space }))
+  .map(([k, d]) => ({ id: k, title: `${titleOf('', d.code)}${k.endsWith(':js') ? '' : ` (${NAMES[k.split(':')[1]]})`}`, time: d.time, space: d.space }))
 const newPage = () => {
   const taken = Object.keys(read().docs || {}).map(k => Number(/^page-(\d+)/.exec(k)?.[1] || 0))
   open(`page-${Math.max(0, ...taken) + 1}`, state.lang)
@@ -479,9 +485,9 @@ $('file').onchange = async e => {
     const saved = JSON.parse(await file.text())
     if (saved.app !== 'dosa') throw new Error()
     newPage()
-    open(state.id, saved.lang === 'py' ? 'py' : 'js', saved)
+    open(state.id, NAMES[saved.lang] ? saved.lang : 'js', saved)
   } catch { say('bad', 'Couldn’t open that file', 'Choose a file that DOSA saved. Its name ends in .dosa.json.') }
 }
 
 const [lastId, lastLang] = read().last || ['duplicate', 'js']
-open(lastId, lastLang)
+open(lastId, NAMES[lastLang] ? lastLang : 'js')

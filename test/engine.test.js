@@ -1,36 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { jsTool } from '../src/engine.js'
-import { cook } from '../src/session.js'
-import { recipes, triesFor, applyTry, forLang } from '../src/recipes.js'
+import { recipes } from '../src/recipes.js'
+import { tools, taste } from './kitchen.js'
 import { loadPython } from './python.js'
 
-const tools = { js: jsTool, py: await loadPython() }
-async function taste (lang, doc) {
-  const out = {}
-  await cook(tools[lang], { lang, ...doc }, m => Object.assign(out, m))
-  return out
-}
-
-for (const lang of ['js', 'py']) {
-  for (const r of recipes) {
-    const doc = { code: r[lang], call: forLang(r.call, lang), expect: forLang(r.expect, lang), grow: r.grow }
-    test(`${lang} ${r.name}: right, O(${r.time}) time, O(${r.space}) space`, async () => {
-      const { run, growth } = await taste(lang, doc)
-      assert.equal(run.status, 'pass', run.message)
-      assert.deepEqual([growth.time, growth.space], [r.time, r.space], JSON.stringify(growth))
-    })
-    for (const t of triesFor(r, lang)) {
-      test(`${lang} ${r.name}, "${t.label}": ${t.then}`, async () => {
-        const { run, growth } = await taste(lang, { ...doc, code: applyTry(r[lang], t, lang) })
-        if (['wrong', 'stuck', 'error'].includes(t.then)) return assert.equal(run.status, t.then, run.message)
-        assert.equal(run.status, 'pass', run.message)
-        assert.equal(growth.time, t.then)
-        if (t.space) assert.equal(growth.space, t.space)
-      })
-    }
-  }
-}
+tools.py = await loadPython()
 
 // What a visitor might type on a blank page, with every box left empty.
 const blank = [
@@ -49,7 +24,16 @@ const blank = [
   ['py', 'def total(nums):\n    return sum([x * 2 for x in nums])', 'n', null],
   ['py', 'def count(root):\n    return 1 + count(root.left) + count(root.right) if root else 0', 'n', 'log n'],
   ['py', '@lru_cache(None)\ndef fib(n):\n    return n if n < 2 else fib(n - 1) + fib(n - 2)', 'n', null],
-  ['py', 'n = 5\ntotal = 0\nfor i in range(n):\n    total += i', 'n', '1']
+  ['py', 'n = 5\ntotal = 0\nfor i in range(n):\n    total += i', 'n', '1'],
+  ['java', 'class Solution {\n    public int maxArea(int[] height) {\n        int l = 0, r = height.length - 1, best = 0;\n        while (l < r) {\n            best = Math.max(best, Math.min(height[l], height[r]) * (r - l));\n            if (height[l] < height[r]) l++; else r--;\n        }\n        return best;\n    }\n}', 'n', '1'],
+  ['java', 'int f(int[] a) { int t = 0; for (int x : a) for (int y : a) t += x * y; return t; }', 'n²', '1'],
+  ['java', 'int[] nums = {4, 1, 3};\nint max = 0;\nfor (int x : nums) if (x > max) max = x;\nSystem.out.println(max);', 'n', '1'],
+  ['java', 'public class Main {\n  static int count(TreeNode root) { return root == null ? 0 : 1 + count(root.left) + count(root.right); }\n}', 'n', 'log n'],
+  ['java', 'class Solution { public List<List<String>> groupAnagrams(String[] strs) { Map<String, List<String>> m = new HashMap<>(); for (String s : strs) { char[] c = s.toCharArray(); Arrays.sort(c); m.computeIfAbsent(new String(c), k -> new ArrayList<>()).add(s); } return new ArrayList<>(m.values()); } }', 'n', 'n'],
+  ['java', 'class Solution { public ListNode reverseList(ListNode head) { ListNode p = null; while (head != null) { ListNode n = head.next; head.next = p; p = head; head = n; } return p; } }', 'n', '1'],
+  ['java', 'class Solution { public void moveZeroes(int[] nums) { int k = 0; for (int x : nums) if (x != 0) nums[k++] = x; while (k < nums.length) nums[k++] = 0; } }', 'n', '1'],
+  ['java', 'String twice(String s) { String out = ""; for (char c : s.toCharArray()) out += c; return out; }', 'n²', 'n'],
+  ['java', 'int add(int a, int b) { return a + b; }', '1', '1']
 ]
 for (const [lang, code, time, space] of blank) {
   test(`${lang} blank page: ${code.slice(0, 46).replace(/\n/g, ' ')}`, async () => {
@@ -120,17 +104,6 @@ test('errors carry the line, and built-ins are restored', async () => {
   assert.equal(Array.prototype.includes, before)
 })
 
-for (const lang of ['js', 'py']) {
-  test(`${lang}: every line that runs is explained, in every recipe and every change to it`, () => {
-    for (const r of recipes) {
-      for (const code of [r[lang], ...triesFor(r, lang).map(t => applyTry(r[lang], t, lang))]) {
-        const { lines } = tools[lang].analyze(code)
-        const { hits } = tools[lang].cook(code, forLang(r.call, lang), '')
-        for (const line of Object.keys(hits)) assert.ok(lines[line], `${r.name}, line ${line}`)
-      }
-    }
-  })
-}
 
 test('explanations say what the code says', async () => {
   const lines = async (lang, code) => Object.values((await taste(lang, { code })).run.lines)
@@ -157,4 +130,14 @@ test('a line counts once each time it runs, and space includes the last item', a
   assert.deepEqual(run.hits, { 2: 1, 3: 5, 4: 5, 5: 4 })
   assert.equal(growth.points.at(-1).space, 1025)
   assert.deepEqual((await taste('py', { code: '' })).run.steps, [])
+})
+
+test('every input maker works in every language', () => {
+  for (const make of ['ordered', 'descending', 'shuffled', 'word', 'words', 'same', 'brackets', 'square', 'pairs', 'graph', 'linked', 'tree']) {
+    for (const lang of ['js', 'py', 'java']) {
+      const r = tools[lang].cook({ js: 'let x = 1', py: 'x = 1', java: 'int x = 1;' }[lang], `${make}(4)`, '')
+      assert.equal(r.kind, 'done', `${lang} ${make} ${r.message}`)
+      assert.ok(r.got, `${lang} ${make}`)
+    }
+  }
 })

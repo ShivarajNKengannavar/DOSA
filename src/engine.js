@@ -3,11 +3,12 @@ import { instrument, analyze, checkExpression } from './instrument.js'
 
 const TRACE = 2000
 const LIMIT = 200000
-class Halt extends Error {}
+class Halt extends Error { halt = true }
 const HIDDEN = ['self', 'postMessage', 'fetch', 'XMLHttpRequest', 'WebSocket', 'importScripts', 'indexedDB', 'caches']
 
 let inputs = new Set()
-const input = a => { inputs.add(a); return a }
+export const input = a => { inputs.add(a); return a }
+const LETTERS = 'abcdefghijklmnopqrstuvwxyz'
 const fill = (n, f) => { const a = []; for (let i = 0; i < n; i++) a[i] = f(i); return a }
 export class ListNode { constructor (val = 0, next = null) { this.val = val; this.next = next } }
 export class TreeNode { constructor (val = 0, left = null, right = null) { this.val = val; this.left = left; this.right = right } }
@@ -29,9 +30,10 @@ export const helpers = {
     }
     return input(a)
   },
-  word: n => { let s = ''; for (let i = 0; i < n; i++) s += 'abcdefghijklmnopqrstuvwxyz'[i % 26]; return input(s) },
+  word: n => { let s = ''; for (let i = 0; i < n; i++) s += LETTERS[i % 26]; return input(s) },
   brackets: n => { let s = ''; for (let i = 0; i < n; i++) s += '()'[i % 2]; return input(s) },
   same: n => { let s = ''; for (let i = 0; i < n; i++) s += 'a'; return input(s) },
+  words: n => input(fill(n, i => LETTERS[i % 26] + LETTERS[(i * 7 + (i / 26 | 0)) % 26] + LETTERS[(i / 26 | 0) % 26])),
   square: n => input(fill(n, () => input(fill(n, () => 1)))),
   pairs: n => input(fill(n, i => input([i * 2, i * 2 + 1]))),
   graph: n => input(fill(n, i => { const a = []; for (const j of [i * 2 + 1, i * 2 + 2]) if (j < n) a[a.length] = j; return input(a) })),
@@ -92,7 +94,7 @@ function chargeBuiltins (charge) {
   return () => undo.reverse().forEach(f => f())
 }
 
-function snapshotter () {
+function snapshotter (view) {
   const ids = new WeakMap()
   let next = 1
   return function snapshot (root) {
@@ -100,16 +102,19 @@ function snapshotter () {
     const path = new Set()
     const idOf = o => { if (!ids.has(o)) ids.set(o, next++); return ids.get(o) }
     const go = (v, depth) => {
+      const own = v
+      if (view) v = view(v)
+      if (v?.p !== undefined) return { k: 'p', t: v.t || 'object', v: v.p }
       if (v === null || typeof v !== 'object') {
         return { k: 'p', t: typeof v, v: typeof v === 'string' ? JSON.stringify(v.length > 60 ? v.slice(0, 60) + '…' : v) : typeof v === 'function' ? 'function' : typeof v === 'bigint' ? v + 'n' : Object.is(v, -0) ? '-0' : String(v) }
       }
-      const id = idOf(v)
-      if (path.has(v)) return { k: 'ref', id }
+      const id = idOf(own)
+      if (path.has(own)) return { k: 'ref', id }
       if (depth > 24 || --budget < 0) return { k: 'more', id }
-      path.add(v)
+      path.add(own)
       let out
       if (Array.isArray(v)) {
-        out = { k: 'a', id, n: v.length, items: [] }
+        out = { k: 'a', id, n: v.full || v.length, items: [] }
         for (let i = 0; i < Math.min(v.length, 60); i++) out.items[i] = i in v ? go(v[i], depth + 1) : { k: 'p', t: 'empty', v: '' }
       } else if (v instanceof Set || v instanceof Map) {
         out = { k: v instanceof Set ? 's' : 'm', id, n: v.size, items: [] }
@@ -117,6 +122,8 @@ function snapshotter () {
           if (out.items.length === 60) break
           out.items[out.items.length] = v instanceof Set ? go(e, depth + 1) : [go(e[0], depth + 1), go(e[1], depth + 1)]
         }
+      } else if (v.fields) {
+        out = { k: 'o', id, name: v.name || 'Entry', items: v.fields.slice(0, 30).map(([key, x]) => [key, go(x, depth + 1)]) }
       } else {
         out = { k: 'o', id, name: v.constructor?.name || 'Object', items: [] }
         for (const key in v) {
@@ -124,7 +131,7 @@ function snapshotter () {
           if (typeof v[key] !== 'function') out.items[out.items.length] = [key, go(v[key], depth + 1)]
         }
       }
-      path.delete(v)
+      path.delete(own)
       return out
     }
     return go(root, 0)
@@ -140,14 +147,14 @@ function same (a, b, depth = 0) {
   return keys.length === Object.keys(b).length && keys.every(k => k in b && same(a[k], b[k], depth + 1))
 }
 
-function execute (program, call, { record, limit, ms = Infinity }) {
+export function execute (program, call, { record, limit, ms = Infinity }) {
   inputs = new Set()
   const steps = []
   const hits = {}
   const logs = []
   const frames = [{ name: 'main' }]
-  const { tables } = program
-  const snapshot = snapshotter()
+  const { tables, parts } = program
+  const snapshot = snapshotter(program.view)
   const deadline = performance.now() + ms
   let ops = 0
   let recorded = 0
@@ -181,7 +188,11 @@ function execute (program, call, { record, limit, ms = Infinity }) {
       if (typeof v === 'string') { if (v.length > 1 && !seen.has(v) && !inputs.has(v)) { seen.add(v); total += v.length } continue }
       if (!v || typeof v !== 'object' || seen.has(v) || inputs.has(v)) continue
       seen.add(v)
-      if (Array.isArray(v)) {
+      const own = parts?.(v)
+      if (own) {
+        total += own[0]
+        for (const x of own[1]) if (typeof x === 'object' || typeof x === 'string') todo[top++] = x
+      } else if (Array.isArray(v)) {
         total += v.length
         for (let i = 0; i < v.length; i++) if (typeof v[i] === 'object' || typeof v[i] === 'string') todo[top++] = v[i]
       } else if (v instanceof Map) {
@@ -219,7 +230,7 @@ function execute (program, call, { record, limit, ms = Infinity }) {
       steps[steps.length] = { line: at, vars, stack: frames.map(f => f.name), logs: logs.length }
     })
   }
-  const enter = name => { if (!quiet) { frames[frames.length] = { name }; if (frames.length > 6000) halt() } }
+  const enter = name => { if (!quiet) { frames[frames.length] = { name }; if (frames.length > 6000) { if (program.lib) throw new RangeError('stack'); halt() } } }
   const leave = () => {
     if (quiet) return
     // One exact look as the outermost call ends, when its lists are usually fullest.
@@ -233,16 +244,20 @@ function execute (program, call, { record, limit, ms = Infinity }) {
     __f: (name, run) => { enter(name); try { return run() } finally { leave() } },
     __sp: v => { charge(sizeOf(v)); return v },
     console: Object.fromEntries(['log', 'info', 'warn', 'error', 'table'].map(k => [k, (...a) => { if (logs.length < 200) logs[logs.length] = quietly(() => a.map(x => snapshot(x))) }])),
-    ...helpers
+    ...helpers,
+    ...program.lib
   }
+  program.begin?.({ charge, print: line => { if (logs.length < 200) logs[logs.length] = line.map(x => ({ k: 'p', t: 'text', v: x.text })) } })
   const keys = Object.keys(lib)
   let value
   let error = null
-  const restore = chargeBuiltins(charge)
+  // The Java library charges for its own loops.
+  const restore = program.lib ? () => {} : chargeBuiltins(charge)
   try {
     const run = new Function(...keys, ...HIDDEN, `return (()=>{${program.js}\n;return (${call || 'undefined'}\n)})()`) // eslint-disable-line no-new-func
     value = run(...keys.map(k => lib[k]))
     if (!record) quietly(() => measure(value))
+    program.end?.()
     if (typeof value?.then === 'function') throw new Error('Async code is not supported yet')
   } catch (e) {
     error = e
@@ -255,7 +270,7 @@ function execute (program, call, { record, limit, ms = Infinity }) {
 }
 
 const clean = e => e.message.replace(/ \(\d+:\d+\)$/, '')
-const kindOf = r => r.error instanceof Halt ? 'halt' : r.error instanceof RangeError && /stack/i.test(r.error.message) ? 'recursion' : r.error ? 'error' : 'done'
+export const kindOf = r => r.error instanceof Halt ? 'halt' : r.error instanceof RangeError && /stack/i.test(r.error.message) ? 'recursion' : r.error ? 'error' : 'done'
 const cache = { code: null, program: null }
 function prepare (code) {
   if (cache.code !== code) Object.assign(cache, { code, program: instrument(code) })
