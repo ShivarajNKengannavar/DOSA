@@ -4,7 +4,7 @@ const BUILTIN = new Set(['int', 'long', 'short', 'char', 'bool', 'float', 'doubl
 const MODS = new Set(['static', 'inline', 'constexpr', 'extern', 'virtual', 'explicit', 'friend', 'mutable', 'register', 'volatile'])
 const CASTS = new Set(['static_cast', 'const_cast', 'reinterpret_cast', 'dynamic_cast'])
 export const TEMPLATES = new Set('vector deque list map unordered_map set unordered_set multiset multimap pair tuple stack queue priority_queue array bitset function unique_ptr shared_ptr greater less numeric_limits hash initializer_list greater_equal less_equal plus optional unordered_multiset forward_list'.split(' '))
-export const PLAIN = new Set('string stringstream ostringstream istringstream ostream istream size_t int64_t uint64_t int32_t uint32_t int16_t uint16_t int8_t uint8_t ptrdiff_t string_view exception runtime_error logic_error invalid_argument out_of_range overflow_error underflow_error domain_error length_error range_error bad_alloc mt19937 ios ios_base'.split(' '))
+export const PLAIN = new Set('string stringstream ostringstream istringstream ostream istream size_t int64_t uint64_t int32_t uint32_t int16_t uint16_t int8_t uint8_t ptrdiff_t string_view exception runtime_error logic_error invalid_argument out_of_range overflow_error underflow_error domain_error length_error range_error bad_alloc bad_optional_access mt19937 ios ios_base'.split(' '))
 const CALLS = new Set('make_pair make_unique make_shared make_tuple get max min swap accumulate move forward'.split(' '))
 const OPS = ['<<=', '...', '->', '::', '++', '--', '&&', '||', '==', '!=', '<=', '+=', '-=', '*=', '/=', '&=', '|=', '^=', '%=', '<<']
 const ESC = { n: 10, t: 9, r: 13, b: 8, f: 12, a: 7, v: 11, '"': 34, "'": 39, '\\': 92, '?': 63 }
@@ -408,8 +408,12 @@ export function parser (code, { friendly = false, names: known = [] } = {}) {
         eat('template')
         const t = is('~') ? (next(), { ...id(), v: '~' }) : is('operator') ? { ...next(), v: operatorName() } : id()
         const property = ident(t)
-        const targs = is('<') && CALLS.has(t.v) ? typeArgs() : undefined
-        e = node('MemberExpression', from, { object: e, property, computed: false, arrow, targs })
+        // x.Parent::name says which parent's part is meant.
+        let part
+        let own = property
+        while (eat('::')) { part = own.name; own = ident(is('~') ? (next(), { ...id(), v: '~' }) : id()) }
+        const targs = is('<') && CALLS.has(own.name) ? typeArgs() : undefined
+        e = node('MemberExpression', from, { object: e, property: own, computed: false, arrow, targs, part })
       } else if (is('[')) {
         next()
         const g = noGreater
@@ -789,7 +793,7 @@ export function parser (code, { friendly = false, names: known = [] } = {}) {
     if (is(';')) { return node('ClassDeclaration', from, { id: n, kind, template, forward: true }) }
     eat('final')
     const bases = []
-    if (eat(':')) do { let open = kind === 'struct'; while (is('public') || is('private') || is('protected') || is('virtual')) open = next().v === 'public'; bases.push({ ...named(), open }) } while (eat(','))
+    if (eat(':')) do { let open = kind === 'struct'; let shared = false; while (is('public') || is('private') || is('protected') || is('virtual')) { const w = next().v; if (w === 'virtual') shared = true; else open = w === 'public' } bases.push({ ...named(), open, shared }) } while (eat(','))
     want('{')
     const outer = className
     className = n.name

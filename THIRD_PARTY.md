@@ -342,3 +342,5 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
+
+The order of items in C++ hash maps follows the rules and bucket sizes of the GNU C++ library (libstdc++). The code here was written for DOSA.

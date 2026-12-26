@@ -20,7 +20,7 @@ import './play.css'
 /* global WORKER_SOURCE */
 const $ = id => document.getElementById(id)
 const STORE = 'dosa.v2'
-const FIELDS = ['call', 'expect', 'grow']
+const FIELDS = ['call', 'expect', 'grow', 'typed']
 const state = { id: 'duplicate', lang: 'js', goal: {}, speed: 600, tall: 0, run: null, growth: null, at: 0, playing: false, order: null, previous: null }
 
 let hero = { cook () {}, spell () {} }
@@ -145,7 +145,7 @@ async function cook () {
   }, 12000)
   state.waiting = true
   $('costs').classList.add('measuring')
-  c.worker.postMessage({ id: job, lang, code: code(), call: $('call').value, expect: $('expect').value, grow: $('grow').value })
+  c.worker.postMessage({ id: job, lang, code: code(), call: $('call').value, expect: $('expect').value, grow: $('grow').value, typed: $('typed').value })
 }
 
 const HEAT = { '1': 1, 'log n': 1, n: 1, 'n log n': 1, 'n²': 2, 'n³': 2, '2ⁿ': 2 }
@@ -170,21 +170,24 @@ function receive (run) {
   const call = $('call').value.trim() || run.picked || ''
   $('call').placeholder = run.picked ? run.picked : ''
   $('call-label').textContent = run.picked ? 'Run this (picked for you)' : 'Run this'
+  drawTyped(run)
   const failed = { wrong: 1, stuck: 1, error: 1 }[run.status]
+  const got = run.printed ? 'it printed' : 'got'
   const ran = call ? `DOSA ran ⟦${call}⟧` : 'DOSA ran your code'
   if (!code().trim()) say('typing', 'Write some code', 'Type or paste anything on this page.', 'DOSA runs it as you type, then shows every step, the time and the space.')
-  else if (run.status === 'pass') say('good', 'It works', `${ran} and got ⟦${brief(run.got)}⟧, which is the right answer.`)
+  else if (run.status === 'pass') say('good', 'It works', `${ran} and ${got} ⟦${brief(run.got)}⟧, which is the right answer.`, badRead(run.typed))
   else if (run.status === 'done' && !run.total) say('typing', 'Nothing has run yet', 'DOSA read your code, but nothing in it was called.', 'Call your code in the “Run this” box' + ({ java: ', or add a ⟦main⟧ method.', cpp: ', or add a ⟦main⟧ function.' }[state.lang] || '.'))
-  else if (run.status === 'done') say('good', 'It runs', call && run.got ? `${ran} and got ⟦${brief(run.got)}⟧.` : `${ran} to the end.`, 'Nothing went wrong. To have the answer checked too, fill in “It should give”.')
-  else if (run.status === 'wrong') say('bad', 'Wrong answer', `${ran} and got ⟦${brief(run.got)}⟧. It should be ⟦${brief(run.want)}⟧.`, 'The code ran to the end, so nothing is misspelt. The logic is off. Go back through the steps to find where it first goes wrong.')
-  else if (run.status === 'error') say('bad', run.line ? `It broke on line ${run.line}` : 'It broke before it started', run.message, plain(run.message))
+  else if (run.status === 'done') say('good', 'It runs', call && run.got ? `${ran} and got ⟦${brief(run.got)}⟧.` : run.logs.length ? `${ran} and it printed ⟦${printedText(run.logs)}⟧.` : `${ran} to the end.`, badRead(run.typed) || `Nothing went wrong. To have the answer checked too, fill in “${$('expect-label').textContent}”.`)
+  else if (run.status === 'asks') say('typing', 'Your code is waiting for something typed', 'It reads what a user types while it runs. Fill in “What the user types”, below your code.', 'Write it just as you would in a terminal, one line under another.')
+  else if (run.status === 'wrong') say('bad', 'Wrong answer', `${ran} and ${got} ⟦${brief(run.got)}⟧. It should be ⟦${brief(run.want)}⟧.`, 'The code ran to the end, so nothing is misspelt. The logic is off. Go back through the steps to find where it first goes wrong.')
+  else if (run.status === 'error') say('bad', run.line ? `It broke on line ${run.line}` : 'It broke before it started', run.message, plain(run.message, run.typed))
   else if (run.status === 'stuck') {
     say('bad', 'It never finishes', run.deep
       ? 'The function keeps calling itself and never stops.'
       : `DOSA stopped it after ${(run.ops || 200000).toLocaleString('en-US')} steps.${run.frozen.length ? ` ⟦${run.frozen.join(', ')}⟧ stopped changing.` : ''}`, run.deep ? 'Every function that calls itself needs a case where it stops.' : 'Something in the loop has to change each round, until the loop’s check says stop.')
   }
-  if (failed) {
-    hero.cook(2)
+  if (failed || run.status === 'asks') {
+    hero.cook(failed ? 2 : 0)
     state.growth = null
     setOrder(null)
     drawGrowth()
@@ -239,6 +242,22 @@ function drawCosts () {
 const growBox = $('grow-box')
 growBox.hidden = false
 
+// The box for typed input only shows up when the code reads some.
+function drawTyped (run) {
+  const { typed, pickedTyped = '' } = run || {}
+  const own = $('typed').value
+  $('typed-box').hidden = !typed?.asked && !own.trim()
+  $('typed-box').parentElement.classList.toggle('three', !$('typed-box').hidden)
+  $('typed').placeholder = pickedTyped
+  $('typed').rows = Math.min(6, Math.max(1, (own || pickedTyped).trimEnd().split('\n').length))
+  $('typed-label').textContent = pickedTyped ? 'What the user types (picked for you)' : 'What the user types'
+  $('typed-note').textContent = own.trim() && !typed?.asked ? 'your code didn’t read any of this' : typed?.left && !pickedTyped ? 'your code didn’t read all of this' : 'just as in a terminal'
+  $('expect-label').textContent = run && !run.picked && !$('call').value.trim() && (typed?.asked || run.logs?.length) ? 'It should print' : 'It should give'
+}
+const printedText = logs => { const s = logs.slice(0, 9).map(l => l.map(x => brief(x)).join(' ')).join(' ').trim(); return s.length > 60 ? s.slice(0, 59) + '…' : s || ' ' }
+// C++ carries on after a failed read, which can hide a mistake.
+const badRead = t => t?.trouble ? t.trouble.short ? 'Careful: the code tried to read more than was typed. C++ doesn’t stop there. The variable just keeps its old value.' : `Careful: ⟦${t.trouble.bad.slice(0, 30)}⟧ isn’t what the code tried to read. C++ doesn’t stop there. Nothing more is read, and a number becomes 0.` : ''
+
 function say (kind, title, detail = '', help = '') {
   $('status').className = kind
   $('status-title').textContent = title
@@ -250,9 +269,10 @@ function drawGrowth () {
   const g = state.growth
   const ok = g?.points?.length > 1
   const status = state.run?.status
-  const why = ok ? '' : g?.problem ? `DOSA couldn’t measure this: ${g.problem}` : ['wrong', 'error', 'stuck'].includes(status) ? 'DOSA only measures code that works. Fix it and the numbers appear here.' : g?.nothing ? 'There is nothing here that can get bigger. Add a list, some text or a number, or write a function.' : 'Measuring…'
+  const why = ok ? '' : g?.problem ? `DOSA couldn’t measure this: ${g.problem}` : ['wrong', 'error', 'stuck'].includes(status) ? 'DOSA only measures code that works. Fix it and the numbers appear here.' : ['asks'].includes(status) ? 'DOSA can measure this once your code has something to read.' : g?.unknown ? 'DOSA can’t tell how to make a bigger version of what was typed. Try a common layout, such as a size on the first line and that many numbers on the next.' : g?.nothing ? 'There is nothing here that can get bigger. Add a list, some text or a number, or write a function.' : 'Measuring…'
   for (const id of ['meaning', 'space-meaning']) { $(id).textContent = why; $(id).hidden = ok }
   if (ok) $('grow').placeholder = g.picked || ''
+  growBox.classList.toggle('off', !!state.run?.typed?.asked && !$('call').value.trim())
 }
 
 function drawLines () {
@@ -400,6 +420,7 @@ function open (id, lang, doc = read().docs?.[`${id}:${lang}`] || fresh(id, lang)
   Object.assign(state, { id, lang, order: null, previous: null, goal: doc.goal || {}, growth: null, run: null })
   for (const f of FIELDS) { $(f).value = String(doc[f] ?? ''); $(f).placeholder = '' }
   $('call-label').textContent = 'Run this'
+  drawTyped()
   $('notes').value = String(doc.notes ?? '')
   for (const b of $('lang').children) b.setAttribute('aria-pressed', b.dataset.lang === lang)
   editor.dispatch({ effects: [language.reconfigure(speak(lang)), setMarks.of({ hits: {} })] })
@@ -413,7 +434,7 @@ function open (id, lang, doc = read().docs?.[`${id}:${lang}`] || fresh(id, lang)
   if (!code().trim()) editor.focus()
 }
 
-const doc = () => ({ app: 'dosa', version: 2, id: state.id, lang: state.lang, code: code(), call: $('call').value, expect: $('expect').value, grow: $('grow').value, notes: $('notes').value, goal: state.goal, title: titleOf(state.id, code()), time: state.growth?.time, space: state.growth?.space })
+const doc = () => ({ app: 'dosa', version: 2, id: state.id, lang: state.lang, code: code(), call: $('call').value, expect: $('expect').value, grow: $('grow').value, typed: $('typed').value, notes: $('notes').value, goal: state.goal, title: titleOf(state.id, code()), time: state.growth?.time, space: state.growth?.space })
 function read () {
   try {
     const now = JSON.parse(localStorage.getItem(STORE))

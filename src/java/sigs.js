@@ -56,7 +56,19 @@ IntStream | Object | map(IntUnaryOperator)IntStream=mapPrim filter(IntPredicate)
 LongStream | Object | sum()long max()OptionalLong min()OptionalLong count()long boxed()Stream<Long> toArray()long[]=toPrims average()OptionalDouble
 DoubleStream | Object | sum()double max()OptionalDouble min()OptionalDouble count()long average()OptionalDouble boxed()Stream<Double> toArray()double[]=toPrims
 Random | Object | nextInt()int nextInt(int)int nextInt(int,int)int nextBoolean()boolean nextDouble()double nextLong()long
-PrintStream | Object | println()void println(int)void println(long)void println(boolean)void println(char[])void=printlnChars println(char)void=printlnChar println(double)void=printlnDouble println(float)void=printlnFloat println(Object)void print(int)void print(long)void print(boolean)void print(char)void=printChar print(double)void=printDouble print(Object)void printf(String,Object...)void format(String,Object...)void=printf
+PrintStream | Object | println()void println(int)void println(long)void println(boolean)void println(char[])void=printlnChars println(char)void=printlnChar println(double)void=printlnDouble println(float)void=printlnFloat println(Object)void print(int)void print(long)void print(boolean)void print(char)void=printChar print(double)void=printDouble print(Object)void printf(String,Object...)void format(String,Object...)void=printf flush()void close()void
+PrintWriter | PrintStream | write(String)void=print write(int)void=printChar
+Writer | Object | write(String)void write(int)void=writeChar append(CharSequence)Writer flush()void close()void
+OutputStreamWriter | Writer |
+BufferedWriter | Writer | newLine()void
+AutoCloseable | Object | close()void
+Closeable | AutoCloseable |
+InputStream | Closeable | read()int
+Reader | Closeable | read()int
+InputStreamReader | Reader |
+BufferedReader | Reader | readLine()String ready()boolean lines()Stream<String>
+Scanner | Closeable,Iterator<String> | nextInt()int nextLong()long nextDouble()double nextBoolean()boolean nextLine()String hasNextInt()boolean hasNextLong()boolean hasNextDouble()boolean hasNextLine()boolean
+StringTokenizer | Object | nextToken()String nextToken(String)String hasMoreTokens()boolean hasMoreElements()boolean=hasMoreTokens countTokens()int
 Throwable | Object | getMessage()String getCause()Throwable printStackTrace()void getLocalizedMessage()String=getMessage
 Exception | Throwable |
 Error | Throwable |
@@ -139,14 +151,16 @@ export const FIELDS = {
   'Double.MAX_VALUE': ['double', 'Number.MAX_VALUE'], 'Double.MIN_VALUE': ['double', 'Number.MIN_VALUE'], 'Double.POSITIVE_INFINITY': ['double', 'Infinity'], 'Double.NEGATIVE_INFINITY': ['double', '-Infinity'], 'Double.NaN': ['double', 'NaN'],
   'Character.MAX_VALUE': ['char', '65535'], 'Character.MIN_VALUE': ['char', '0'], 'Short.MAX_VALUE': ['short', '32767'], 'Byte.MAX_VALUE': ['byte', '127'],
   'Math.PI': ['double', 'Math.PI'], 'Math.E': ['double', 'Math.E'], 'Boolean.TRUE': ['Boolean', 'true'], 'Boolean.FALSE': ['Boolean', 'false'],
-  'System.out': ['PrintStream', '$out'], 'System.err': ['PrintStream', '$out'], 'String.CASE_INSENSITIVE_ORDER': ['Comparator<String>', '$anyCase']
+  'System.out': ['PrintStream', '$out'], 'System.err': ['PrintStream', '$out'], 'System.in': ['InputStream', '$typed'], 'String.CASE_INSENSITIVE_ORDER': ['Comparator<String>', '$anyCase']
 }
 // How each library class may be created.
 export const MAKES = {
   Object: '()', ArrayList: '() (int)=sized (Collection<E>)=from', LinkedList: '() (Collection<E>)=from', Vector: '() (int)=sized', Stack: '()', ArrayDeque: '() (int)=sized (Collection<E>)=from',
   PriorityQueue: '() (int)=sized (Comparator<E>)=by (int,Comparator<E>)=sizedBy (Collection<E>)=from', HashSet: '() (int)=sized (Collection<E>)=from (int,float)=sized', LinkedHashSet: '() (int)=sized (Collection<E>)=from', TreeSet: '() (Comparator<E>)=by (Collection<E>)=from',
   HashMap: '() (int)=sized (int,float)=sized (Map<K,V>)=from', Hashtable: '()', ConcurrentHashMap: '()', IdentityHashMap: '()', LinkedHashMap: '() (int)=sized (int,float)=sized (int,float,boolean)=ordered (Map<K,V>)=from', TreeMap: '() (Comparator<K>)=by (Map<K,V>)=from',
-  StringBuilder: '() (int)=sized (CharSequence)=from', StringBuffer: '() (int)=sized (CharSequence)=from', String: '()=blank (char[])=chars (char[],int,int)=part (String)=copy (StringBuilder)=text', Random: '() (long)=seeded'
+  StringBuilder: '() (int)=sized (CharSequence)=from', StringBuffer: '() (int)=sized (CharSequence)=from', String: '()=blank (char[])=chars (char[],int,int)=part (String)=copy (StringBuilder)=text', Random: '() (long)=seeded',
+  Scanner: '(InputStream) (Reader)=over (String)=text', InputStreamReader: '(InputStream) (InputStream,Object)', BufferedReader: '(Reader) (Reader,int)', StringTokenizer: '(String) (String,String)',
+  PrintWriter: '(PrintStream) (PrintStream,boolean)=auto (Writer)=over (Writer,boolean)=overAuto', OutputStreamWriter: '(PrintStream)', BufferedWriter: '(Writer) (Writer,int)'
 }
 export const ERRORS = TYPES.split('\n').map(l => l.split('|').map(s => s.trim())).filter(([n, up]) => /(Exception|Error|^Throwable)$/.test(n)).map(([n, up]) => [n, up === 'Object' ? null : up])
 
@@ -186,4 +200,4 @@ for (const [name] of ERRORS) lib[name].makes = ['()', '(String)=said', '(String,
 const LAMBDAS = 'Runnable Callable Supplier Consumer BiConsumer Function BiFunction Predicate BiPredicate IntPredicate IntFunction IntUnaryOperator IntBinaryOperator IntConsumer IntSupplier BooleanSupplier IntToLongFunction IntToDoubleFunction ToIntFunction ToLongFunction ToDoubleFunction ToIntBiFunction Comparator Comparable Iterable'.split(' ')
 for (const n of LAMBDAS) lib[n].lambda = lib[n].methods[0]
 for (const n of ['UnaryOperator', 'BinaryOperator']) lib[n].lambda = lib[n].up[0].n === 'Function' ? lib.Function.methods[0] : lib.BiFunction.methods[0]
-export const INTERFACES = new Set(['Comparable', 'CharSequence', 'Iterable', 'Collection', 'SequencedCollection', 'List', 'Queue', 'Deque', 'Set', 'SortedSet', 'NavigableSet', 'Iterator', 'Entry', 'Map', 'SortedMap', 'NavigableMap', 'UnaryOperator', 'BinaryOperator', ...LAMBDAS])
+export const INTERFACES = new Set(['AutoCloseable', 'Closeable', 'Comparable', 'CharSequence', 'Iterable', 'Collection', 'SequencedCollection', 'List', 'Queue', 'Deque', 'Set', 'SortedSet', 'NavigableSet', 'Iterator', 'Entry', 'Map', 'SortedMap', 'NavigableMap', 'UnaryOperator', 'BinaryOperator', ...LAMBDAS])

@@ -9,7 +9,7 @@ const TREE = BACK + 'lower_bound(~K)I upper_bound(~K)I equal_range(~K)PII '
 const ONE = 'insert(T)PIB insert(I,T)I=insertH insert(J,J)void=insertR insert(L)void=insertL emplace(*)PIB=insert emplace_hint(I,*)I=insertH '
 const MANY = 'insert(T)I=insert1 insert(J,J)void=insertR insert(L)void=insertL emplace(*)I=insert1 '
 const MAPPED = 'at(~K)V& insert_or_assign(K,V)PIB=put try_emplace(K,V)PIB=try_ '
-const HASHED = 'reserve(U)void rehash(U)void=reserve bucket_count()U=size load_factor()double '
+const HASHED = 'reserve(U)void rehash(U)void=reserve bucket_count()U load_factor()double '
 const SPECS = {
   vector: VECTOR + 'capacity()U reserve(U)void data()T* ',
   deque: VECTOR + 'push_front(T)void pop_front()void emplace_front(*)T& ',
@@ -41,8 +41,8 @@ for (const [type, spec] of Object.entries(SPECS)) {
     ;(all[name] ||= []).push({ name, params: params ? params.split(',') : [], ret, js: js || RENAME[name] || name, looks: LOOKS.has(name) })
   }
 }
-export const EXCEPTIONS = new Set('exception runtime_error logic_error invalid_argument out_of_range overflow_error underflow_error domain_error length_error range_error bad_alloc'.split(' '))
-export const EXC_UP = { runtime_error: 'exception', logic_error: 'exception', bad_alloc: 'exception', invalid_argument: 'logic_error', out_of_range: 'logic_error', domain_error: 'logic_error', length_error: 'logic_error', overflow_error: 'runtime_error', underflow_error: 'runtime_error', range_error: 'runtime_error' }
+export const EXCEPTIONS = new Set('exception runtime_error logic_error invalid_argument out_of_range overflow_error underflow_error domain_error length_error range_error bad_alloc bad_optional_access'.split(' '))
+export const EXC_UP = { runtime_error: 'exception', logic_error: 'exception', bad_alloc: 'exception', bad_optional_access: 'exception', invalid_argument: 'logic_error', out_of_range: 'logic_error', domain_error: 'logic_error', length_error: 'logic_error', overflow_error: 'runtime_error', underflow_error: 'runtime_error', range_error: 'runtime_error' }
 export const CONSTANTS = {
   INT_MAX: ['int', 2147483647], INT_MIN: ['int', -2147483648], UINT_MAX: ['uint', 4294967295], LLONG_MAX: ['ll', 9223372036854775807n], LLONG_MIN: ['ll', -9223372036854775808n], LONG_MAX: ['ll', 9223372036854775807n], LONG_MIN: ['ll', -9223372036854775808n], ULLONG_MAX: ['ull', 18446744073709551615n],
   CHAR_MAX: ['int', 127], CHAR_MIN: ['int', -128], SHRT_MAX: ['int', 32767], SHRT_MIN: ['int', -32768], CHAR_BIT: ['int', 8], RAND_MAX: ['int', 2147483647], EOF: ['int', -1], INT64_MAX: ['ll', 9223372036854775807n], INT64_MIN: ['ll', -9223372036854775808n], INT32_MAX: ['int', 2147483647], INT32_MIN: ['int', -2147483648], SIZE_MAX: ['ull', 18446744073709551615n],

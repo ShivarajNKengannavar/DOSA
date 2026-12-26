@@ -71,7 +71,6 @@ export function compile (code, { friendly = false } = {}) {
     const c = findClass(t.n, from)
     if (c) return { n: c.name, c, a }
     if (!lib[t.n] || (lib[t.n].tool && !lib[t.n].makes)) {
-      if (t.n === 'Scanner' || t.n === 'BufferedReader') fail(`DOSA can’t read typed input, so ${t.n} doesn’t work here. Put the values straight into the code`, t)
       fail(`cannot find symbol: class ${t.n}`, t)
     }
     return { n: t.n, a }
@@ -748,7 +747,7 @@ export function compile (code, { friendly = false } = {}) {
     if (t.n === 'String' && r.m.js in STRING_METHODS) return { js: `$S.${r.m.js}(${[recv, ...r.args]})`, t: r.t }
     const l = lib[t.n]?.lambda || (['UnaryOperator', 'BinaryOperator'].includes(t.n) && lib[t.n].lambda)
     if (l && l.js === r.m.js && !['Comparable', 'Iterable'].includes(t.n)) return { js: `$fn(${recv})(${r.js})`, t: r.t }
-    const direct = up || (t.c && !(r.m.js in { equals: 1, hashCode: 1, toString: 1, getClass: 1 } && t.c.kind === 'interface')) || (!t.tv && lib[t.n]?.makes && !['Object', 'String'].includes(t.n)) || ['Collection', 'List', 'Queue', 'Deque', 'Set', 'Map', 'Iterator', 'Entry', 'Stream', 'IntStream', 'PrintStream', 'Optional'].includes(t.n)
+    const direct = up || (t.c && !(r.m.js in { equals: 1, hashCode: 1, toString: 1, getClass: 1 } && t.c.kind === 'interface')) || (!t.tv && lib[t.n]?.makes && !['Object', 'String'].includes(t.n)) || ['Collection', 'List', 'Queue', 'Deque', 'Set', 'Map', 'Iterator', 'Entry', 'Stream', 'IntStream', 'PrintStream', 'InputStream', 'Optional'].includes(t.n)
     if (direct && r.m.js !== 'getClass' && !(r.m.js in { equals: 1, hashCode: 1, toString: 1 } && !up)) return { js: `${recv}.${r.m.js}(${r.js})`, t: r.t }
     return { js: `$call(${[recv, q(r.m.js), ...r.args]})`, t: r.t }
   }

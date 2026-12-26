@@ -32,6 +32,13 @@ export function cppWords (code, { c, and, method, isFunction }) {
     while (n?.type === 'BinaryExpression' && n.operator === '<<' && !n.paren) { parts.unshift(n.right); n = n.left }
     return n?.type === 'Identifier' && ['cout', 'cerr'].includes(n.name) && parts.length ? parts : null
   }
+  // cin >> a >> b gives a and b.
+  const typed = n => {
+    const parts = []
+    while (n?.type === 'BinaryExpression' && n.operator === '>>') { parts.unshift(n.right); n = n.left }
+    return n?.type === 'Identifier' && n.name === 'cin' && parts.length ? parts.filter(p => p.name !== 'ws').map(c) : null
+  }
+  const lineIn = n => n?.type === 'CallExpression' && n.callee.name === 'getline' && c(n.arguments[0] || n).startsWith('⟦cin')
   const NEWLINE = p => p.name === 'endl' || (p.type === 'Literal' && (p.value === '\n' || p.value === 10 || String(p.value) === '10' || strip(c(p)) === '"\\n"'))
   const pointer = t => t?.ptr || (t?.of === undefined && t?.n === 'auto' && false)
 
@@ -41,6 +48,8 @@ export function cppWords (code, { c, and, method, isFunction }) {
       if (n.type === 'VariableDeclaration') { const d = n.declarations[0]; return `${c(d.init)}, kept as ${c(d.id)}, gives something` }
       if (n.type === 'BinaryExpression' && isNull(n.right)) return `${c(n.left)} ${n.operator === '!=' ? 'points to something' : 'points to nothing'}`
       if (n.type === 'BinaryExpression' && ['==', '!='].includes(n.operator) && method(n.left) === 'find' && method(n.right) === 'end' && n.left.arguments[0]) return `${c(n.left.callee.object)} ${n.operator === '==' ? 'does not contain' : 'contains'} ${c(n.left.arguments[0])}`
+      if (typed(n)?.length) return `there is something typed to read into ${and(typed(n))}`
+      if (lineIn(n)) return `there is another typed line to read into ${c(n.arguments[1])}`
       const yes = method(n)
       if (yes === 'empty') return `${c(n.callee.object)} is empty`
       if (yes === 'count' && n.arguments.length === 1) return `${c(n.callee.object)} contains ${c(n.arguments[0])}`
@@ -109,6 +118,9 @@ export function cppWords (code, { c, and, method, isFunction }) {
         if (!shown.length) return line ? 'Finish this printed line, so the next one starts below it.' : 'Choose how the next numbers are printed.'
         return `Print ${and(shown)}${formed ? ', laid out as asked' : ''}${line ? ', then start a new line' : ''}.`
       }
+      const into = typed(n)
+      if (into) return into.length ? `Read the next typed ${into.length > 1 ? 'values' : 'value'} into ${and(into)}.` : 'Skip the spaces that come next.'
+      if (lineIn(n)) return `Read the next typed line into ${c(n.arguments[1])}.`
       if (n.type === 'BinaryExpression' && n.operator === '>>') return `Read the next piece of ${c(n.left)} into ${c(n.right)}.`
       if (n.type === 'BinaryExpression' && n.operator === '<<') return `Write ${c(n.right)} into ${c(n.left)}.`
       if (n.type === 'DeleteExpression') return `Give the memory behind ${c(n.argument)} back. ${c(n.argument)} must not be used after this.`
@@ -117,8 +129,11 @@ export function cppWords (code, { c, and, method, isFunction }) {
       if (n.type !== 'CallExpression') return null
       const name = method(n)
       const args = n.arguments.map(c)
+      if (name === 'sync_with_stdio' || name === 'tie' || /sync_with_stdio/.test(c(n))) return 'Make reading and printing faster. The answer stays the same.'
+      if (n.callee.name === 'scanf') return `Read typed values, laid out as ${args[0]}, into ${and(args.slice(1).map(a => a.replace('⟦&', '⟦')))}.`
       if (name) {
         const on = c(n.callee.object)
+        if (on === '⟦cin⟧' && name === 'ignore') return 'Skip what is left before the next line, such as the Enter key after a number.'
         if (!args.length && TAKE[name]) return `Take the ${TAKE[name]} item off ${on}.`
         if (!args.length && name === 'pop') return `Take the next item off ${on}. ⟦pop⟧ doesn’t give it back, so read it first.`
         if (name === 'push_back' || name === 'emplace_back') return `Add ${and(args)} to the end of ${on}.`
@@ -150,7 +165,7 @@ export function cppWords (code, { c, and, method, isFunction }) {
       if (n.type === 'EnumDeclaration') return `List every value ${n.id ? c(n.id) : 'this type'} can have: ${and(n.items.map(i => c(i.name)))}.`
       if (n.type === 'TypeAlias') return `Give a type the shorter name ${c(n.id)}.`
       if (n.type === 'ClassDeclaration' && n.forward) return `Promise that ${c(n.id)} will be described later.`
-      if (n.type === 'ClassDeclaration') return `Describe a kind of object called ${c(n.id)}${n.template ? `, for any type ⟦${n.template[0]?.name}⟧` : ''}${n.bases?.length ? `, built on ⟦${n.bases[0].n}⟧` : ''}.`
+      if (n.type === 'ClassDeclaration') return `Describe a kind of object called ${c(n.id)}${n.template ? `, for any type ⟦${n.template[0]?.name}⟧` : ''}${n.bases?.length ? `, built on ${and(n.bases.map(b => `⟦${b.n}⟧`))}` : ''}.`
       const f = n.value || n
       const id = (n.key || n.id)?.name
       if (n.kind === 'constructor') return `Say how a new ⟦${id}⟧ is made${f.params.length ? ` from ${and(f.params.map(c))}` : ''}.${n.inits?.length ? ' The part after ⟦:⟧ fills in its fields first.' : ''}`

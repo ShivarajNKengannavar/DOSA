@@ -4,7 +4,7 @@ let charge = () => {}
 let print = () => {}
 let input = x => x
 export const takeInput = f => { input = f }
-export function begin (hooks) { ({ charge, print } = hooks); out.reset(); err.reset(); lastId = 0; ids = new WeakMap() }
+export function begin (hooks) { ({ charge, print } = hooks); out.reset(); err.reset(); $cin.open(hooks.typed); lastId = 0; ids = new WeakMap() }
 
 // A crash can't be caught by the program. A thrown value can.
 export class Crash extends Error {}
@@ -410,40 +410,122 @@ export class Sorted {
 }
 
 const plainKey = v => v instanceof Str ? 's' + text(v.a) : v
-// Hash map and set. Real C++ promises no order; here items stay in the order they arrived.
+// The number GCC gives each key. Its order in a hash map follows from this.
+const as64 = x => BigInt.asUintN(64, x)
+const MUL = 0xc6a4a7935bd1e995n
+const mix = v => v ^ (v >> 47n)
+function hashBytes (bytes) {
+  const n = bytes.length
+  let h = 0xc70f6907n ^ as64(BigInt(n) * MUL)
+  const load = (i, k) => { let v = 0n; for (let j = k - 1; j >= 0; j--) v = (v << 8n) | BigInt(bytes[i + j] & 255); return v }
+  let i = 0
+  for (; i + 8 <= n; i += 8) h = as64((h ^ as64(mix(as64(load(i, 8) * MUL)) * MUL)) * MUL)
+  if (n % 8) h = as64((h ^ load(i, n % 8)) * MUL)
+  return mix(as64(mix(h) * MUL))
+}
+let textCodes = new Map()
+export function $h (k, kind) {
+  if (k instanceof Str) {
+    const s = text(k.a)
+    if (!textCodes.has(s)) { if (textCodes.size > 20000) textCodes = new Map(); textCodes.set(s, tidy(hashBytes(codes(s)))) }
+    return textCodes.get(s)
+  }
+  if (kind === 'double' || kind === 'float') { if (k === 0) return 0; const b = new DataView(new ArrayBuffer(8)); kind === 'float' ? b.setFloat32(0, k, true) : b.setFloat64(0, k, true); return tidy(hashBytes(new Uint8Array(b.buffer, 0, kind === 'float' ? 4 : 8))) }
+  if (typeof k === 'boolean') return Number(k)
+  if (typeof k === 'object') return idOf(k)
+  return k < 0 ? $u64(k) : k
+}
+const PRIMES = [13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 103, 109, 113, 127, 137, 139, 149, 157, 167, 179, 193, 199, 211, 227, 241, 257, 277, 293, 313, 337, 359, 383, 409, 439, 467, 503, 541, 577, 619, 661, 709, 761, 823, 887, 953, 1031, 1109, 1193, 1289, 1381, 1493, 1613, 1741, 1879, 2029, 2179, 2357, 2549, 2753, 2971, 3209, 3469, 3739, 4027, 4349, 4703, 5087, 5503, 5953, 6427, 6949, 7517, 8123, 8783, 9497, 10273, 11113, 12011, 12983, 14033, 15173, 16411, 17749, 19183, 20753, 22447, 24281, 26267, 28411, 30727, 33223, 35933, 38873, 42043, 45481, 49201, 53201, 57557, 62233, 67307, 72817, 78779, 85229, 92203, 99733, 107897, 116731, 126271, 136607, 147793, 159871, 172933, 187091, 202409, 218971, 236897, 256279, 277261, 299951, 324503, 351061, 379787, 410857, 444487, 480881, 520241, 562841, 608903, 658753, 712697, 771049, 834181, 902483, 976369, 1056323, 1142821, 1236397, 1337629, 1447153, 1565659, 1693859, 1832561, 1982627, 2144977, 2320627, 2510653, 2716249, 2938679, 3179303]
+const SMALL = [1, 2, 2, 3, 5, 5, 7, 7, 11, 11, 11, 11, 13, 13]
+// Hash map and set. C++ promises no order, so this one follows GCC 14, the compiler most contest sites use:
+// a bucket's newest item sits first in it, and a bucket that was empty goes to the front of the whole line.
 export class Hashed {
-  constructor (t, hash, { pairs = false, many = false, kv, vt } = {}) { Object.assign(this, { t, hash, pairs, many, kv, vt, m: new Map(), l: new List(t) }) }
+  constructor (t, hash, { pairs = false, many = false, kv, vt } = {}) { Object.assign(this, { t, hash, pairs, many, kv, vt, m: new Map(), l: new List(t), b: 1, room: 0, first: new Map() }) }
   get $val () { return true }
   key (n) { return this.pairs ? n.v.first : n.v }
   slot (k) { if (k instanceof Str) charge(k.a.length); else charge(1); return this.hash ? this.hash(k) : plainKey(k) }
   $fresh () { return new Hashed(this.t, this.hash, this) }
   $hash (h) { this.hash = h; return this }
-  $copy () { const c = this.$fresh(); charge(this.l.n); for (const v of this.l) c.add_($cp1(v)); return c }
-  $take () { const c = this.$fresh(); c.m = this.m; c.l = this.l; this.m = new Map(); this.l = new List(this.t); return c }
-  $set (o) { this.m = o.m; this.l = o.l; return this }
+  $copy () { const c = this.$fresh(); charge(this.l.n); c.b = this.b; c.room = this.room; for (const n of this.nodes()) c.link(c.l.put($cp1(n.v), null), n.h, n.s); return c }
+  $take () { const c = this.$fresh(); c.$set(this); Object.assign(this, { m: new Map(), l: new List(this.t), b: 1, room: 0, first: new Map() }); return c }
+  $set (o) { this.m = o.m; this.l = o.l; this.b = o.b; this.room = o.room; this.first = o.first; return this }
   $eq (o) { return this.l.n === o.l.n && [...this.l].every(v => { const n = o.node(this.pairs ? v.first : v); return n && $eq(n.v, v) }) }
   $view () { return this.pairs ? { map: [...this.l] } : this.many ? { items: [...this.l], t: this.t.n } : { set: [...this.l], t: this.t.n } }
   node (k) { const b = this.m.get(this.slot(k)); return b ? b.find(n => !this.hash || $eq(this.key(n), k)) || null : null }
+  nodes () { const a = []; for (let n = this.l.head; n; n = n.next) a.push(n); return a }
   $next (n) { return n.next }
   $prev (n) { return this.l.$prev(n) }
-  add_ (v) { const k = this.pairs ? v.first : v; const old = this.node(k); if (old && !this.many) return [new Spot(this, old), false]; const n = this.l.put(v, old ? old.next : null); const s = this.slot(k); const b = this.m.get(s); if (b) b.push(n); else this.m.set(s, [n]); return [new Spot(this, n), true] }
-  drop_ (n) { const s = this.slot(this.key(n)); const b = this.m.get(s).filter(x => x !== n); if (b.length) this.m.set(s, b); else this.m.delete(s); this.l.cut(n); n.dead = true }
+  bucket (h) { return typeof h === 'number' && h >= 0 ? h % this.b : Number(as64(BigInt(h)) % BigInt(this.b)) }
+  link (n, h, s) { n.h = h; n.s = s; const at = this.bucket(h); if (!this.first.has(at)) this.first.set(at, n); const b = this.m.get(s); if (b) b.push(n); else this.m.set(s, [n]); return n }
+  sized (n) { const b = n < 14 ? SMALL[n] : PRIMES.find(p => p >= n); if (n) this.room = b; return b }
+  grow (extra) {
+    if (this.l.n + extra <= this.room) return
+    const want = Math.max(this.l.n + extra, this.room ? 0 : 11)
+    if (want >= this.b) this.rehash(this.sized(Math.max(want + 1, this.b * 2)))
+    else this.room = this.b
+  }
+  rehash (b) {
+    const all = this.nodes()
+    this.b = b
+    this.first = new Map()
+    this.l.head = this.l.tail = null
+    this.l.n = 0
+    let last = null
+    let was = -1
+    for (const n of all) {
+      const at = this.bucket(n.h)
+      const before = this.many && at === was ? last.next : this.first.get(at) || this.l.head
+      n.prev = before ? before.prev : this.l.tail
+      n.next = before
+      if (n.prev) n.prev.next = n; else this.l.head = n
+      if (before) before.prev = n; else this.l.tail = n
+      this.l.n++
+      if (!(this.many && at === was)) this.first.set(at, n)
+      last = n
+      was = at
+    }
+  }
+  add_ (v) {
+    const k = this.pairs ? v.first : v
+    const old = this.node(k)
+    if (old && !this.many) return [new Spot(this, old), false]
+    const h = this.hash ? this.hash(k) : $h(k, this.pairs ? this.kv[0] : this.t.n)
+    this.grow(1)
+    const at = this.bucket(h)
+    const same = old && this.m.get(this.slot(k)).reduce((a, n) => { if (this.hash && !$eq(this.key(n), k)) return a; for (let x = n; x; x = x.next) if (x === a) return n; return a }, old)
+    const before = same || this.first.get(at) || this.l.head
+    const n = this.l.put(v, before)
+    if (!same || this.first.get(at) === same) this.first.set(at, n)
+    return [new Spot(this, this.link(n, h, this.slot(k))), true]
+  }
+  drop_ (n) {
+    const b = this.m.get(n.s).filter(x => x !== n)
+    if (b.length) this.m.set(n.s, b); else this.m.delete(n.s)
+    const at = this.bucket(n.h)
+    if (this.first.get(at) === n) { if (n.next && this.bucket(n.next.h) === at) this.first.set(at, n.next); else this.first.delete(at) }
+    this.l.cut(n)
+    n.dead = true
+  }
+  insertR (b, e) { this.all(range(b, e).map($cp1)) }
+  insertL (v) { this.all(v.a) }
+  all (items) { if (this.many && items.length) { if (this.b === 1) this.rehash(this.sized(items.length)); else this.grow(items.length) } for (const x of items) this.add_(x) }
   size () { return this.l.n }
   empty () { return !this.l.n }
   begin () { return new Spot(this, this.l.head) }
   end () { return new Spot(this, null) }
-  clear () { this.l.clear(); this.m = new Map() }
-  reserve () {}
+  clear () { this.l.clear(); this.m = new Map(); this.first = new Map() }
+  reserve (n) { const b = this.sized(Math.max(Number(n), this.l.n)); if (b !== this.b) this.rehash(b) }
+  bucket_count () { return this.b }
   $at (k) { return new At((this.node(k) || this.add_(new Pair($cp1(k), $zero(this.vt), this.kv))[0].n).v, 'second') }
   at (k) { const n = this.node(k); return n ? new At(n.v, 'second') : $throw('out_of_range', 'unordered_map::at: key not found') }
   find (k) { return new Spot(this, this.node(k)) }
-  count (k) { return this.many ? (this.m.get(this.slot(k)) || []).length : this.node(k) ? 1 : 0 }
+  count (k) { return this.many ? (this.m.get(this.slot(k)) || []).filter(n => !this.hash || $eq(this.key(n), k)).length : this.node(k) ? 1 : 0 }
   contains (k) { return !!this.node(k) }
   eraseK (k) { let c = 0; for (let n; (n = this.node(k)); c++) this.drop_(n); return c }
   erase (it) { if (!it.n) crash('erase was given the end, which holds no item'); if (it.n.dead) crash('this iterator points at an item that was erased'); const { next } = it.n; this.drop_(it.n); return new Spot(this, next) }
-  swap (o) { [this.m, o.m, this.l, o.l] = [o.m, this.m, o.l, this.l] }
+  swap (o) { const c = this.$take(); this.$set(o); o.$set(c) }
 }
-for (const m of ['insert', 'insert1', 'insertH', 'insertR', 'insertL', 'put', 'try_', 'eraseR']) Hashed.prototype[m] = Sorted.prototype[m]
+for (const m of ['insert', 'insert1', 'insertH', 'put', 'try_', 'eraseR']) Hashed.prototype[m] = Sorted.prototype[m]
 
 // ---- stack, queue, priority_queue
 class Holder {
@@ -504,14 +586,14 @@ export class Bits extends Vec {
 }
 
 // ---- errors a program can throw and catch
-const UP = { runtime_error: 'exception', logic_error: 'exception', bad_alloc: 'exception', invalid_argument: 'logic_error', out_of_range: 'logic_error', domain_error: 'logic_error', length_error: 'logic_error', overflow_error: 'runtime_error', underflow_error: 'runtime_error', range_error: 'runtime_error', exception: null }
+const UP = { runtime_error: 'exception', logic_error: 'exception', bad_alloc: 'exception', invalid_argument: 'logic_error', out_of_range: 'logic_error', domain_error: 'logic_error', length_error: 'logic_error', bad_optional_access: 'exception', overflow_error: 'runtime_error', underflow_error: 'runtime_error', range_error: 'runtime_error', exception: null }
 export class Exc {
   constructor (n, m) { this.n = n; this.m = m }
   get $val () { return true }
   $copy () { return new Exc(this.n, this.m) }
   $set (o) { this.n = o.n; this.m = o.m; return this }
   $view () { return { name: this.n, fields: [['what', $t(this.what_()), 'x']] } }
-  what_ () { return this.m === undefined ? `std::${this.n}` : String(this.m) }
+  what_ () { return this.m === undefined ? this.n === 'bad_optional_access' ? this.n : `std::${this.n}` : String(this.m) }
   what () { return $cs(this.what_()) }
 }
 export const $isa = (v, n) => { let k = v?.$exc ? v.$exc() : v instanceof Exc ? v.n : null; while (k) { if (k === n) return true; k = UP[k] } return false }
@@ -547,8 +629,28 @@ export const $quit = e => !(e instanceof Thrown)
 export const $again = e => { throw e }
 export const $free = p => { if (p !== null) $del(p, false) }
 export const $drops = (v, f) => { for (const x of v instanceof List ? v : [...v.a].reverse()) if (x !== null && x !== undefined) f(x) }
-export const $dyn = (p, C) => p !== null && $o(p) instanceof C ? p : null
-export const $dynr = (v, C) => v instanceof C ? v : $throw('exception', 'std::bad_cast')
+// A class with several parents extends the first one and borrows the methods of the others.
+export const $kin = (v, C) => v instanceof C || !!v?.constructor?.$ups?.has(C)
+export function $mix (C, others, twins, ups) {
+  if (others.length) C.$ups = new Set(ups)
+  for (const o of others) for (let p = o.prototype; p && p !== Obj.prototype && p !== ObjX.prototype; p = Object.getPrototypeOf(p)) for (const k of Object.getOwnPropertyNames(p)) {
+    if (k === 'constructor' || k[0] === '$') continue
+    // The version from the class further down wins, wherever it sits.
+    const D = p.$from?.get(k) || p.constructor
+    let H = C.prototype
+    while (H && !Object.hasOwn(H, k)) H = Object.getPrototypeOf(H)
+    const owner = H && (H.$from?.get(k) || H.constructor)
+    if (owner === C || (owner && !$kin(D.prototype, owner))) continue
+    Object.defineProperty(C.prototype, k, { value: p[k], configurable: true, writable: true })
+    if (!Object.hasOwn(C.prototype, '$from')) Object.defineProperty(C.prototype, '$from', { value: new Map() })
+    C.prototype.$from.set(k, D)
+  }
+  for (const [from, to] of twins) Object.defineProperty(C.prototype, from, { value: C.prototype[to], configurable: true, writable: true })
+}
+// A shared (virtual) parent is set up once, by the outermost class.
+export function $once (o, name) { if (!o.$shared) Object.defineProperty(o, '$shared', { value: new Set(), enumerable: false }); if (o.$shared.has(name)) return false; o.$shared.add(name); return true }
+export const $dyn = (p, C) => p !== null && $kin($o(p), C) ? p : null
+export const $dynr = (v, C) => $kin(v, C) ? v : $throw('exception', 'std::bad_cast')
 export const $swap = (a, b) => { const t = a.$take(); a.$set(b.$take()); b.$set(t) }
 export const $agg = (o, vals) => { o.constructor.$names.forEach((k, i) => { if (i < vals.length) o[k] = vals[i] }); return o }
 
@@ -644,29 +746,89 @@ export const $print = (f, args) => { const s = $printf(f, args); out.sink(s, out
 
 // ---- text streams
 export class SS extends Stream {
-  constructor (s) { super((x, me) => { charge(x.length); me.text += x }); this.text = s ? text(s.a) : ''; this.at = 0; this.fail = false }
+  constructor (s) { super((x, me) => { charge(x.length); me.text += x }); this.text = s ? text(s.a) : ''; this.at = 0; this.fail = this.end = false }
   get $val () { return true }
   $view () { return this.text.slice(this.at) }
   str () { return $t(this.text) }
-  strSet (s) { this.text = text(s.a); this.at = 0 }
-  clear () { this.fail = false }
-  eof () { return this.at >= this.text.length }
-  get () { return this.at < this.text.length ? this.text.charCodeAt(this.at++) : (this.fail = true, -1) }
+  strSet (s) { this.text = text(s.a); this.at = 0; this.end = false }
+  clear () { this.fail = this.end = false }
+  eof () { return this.end }
+  wait () {}
+  // A failed read. If the code never checks for it, the page says what went wrong.
+  miss (kind) { this.fail = true; if (this.at >= this.text.length) this.end = true; void kind }
+  get () { this.wait(); if (!this.fail && this.at < this.text.length) return this.text.charCodeAt(this.at++); this.miss(); return -1 }
+  peek () { this.wait(); if (!this.fail && this.at < this.text.length) return this.text.charCodeAt(this.at); this.end = true; return -1 }
+  ignore (n = 1, stop = -1) { this.wait(); for (let i = 0; i < n && this.at < this.text.length; i++) if (this.text.charCodeAt(this.at++) === stop) break; return this }
+  skip () { this.wait(); while (/\s/.test(this.text[this.at] || '')) this.at++; return this }
+}
+// cin: the same stream, fed by what the user types.
+class Keys extends SS {
+  open (typed) { this.typed = typed; this.fail = this.end = false }
+  get text () { return this.typed?.text ?? '' }
+  set text (s) {}
+  get at () { return this.typed?.at ?? 0 }
+  set at (i) { if (this.typed) this.typed.at = i }
+  wait () { this.typed.ask() }
+  miss (kind) { super.miss(); this.typed.missed++; this.typed.trouble ||= this.end ? { short: true } : { bad: this.text.slice(this.at).trim().split(/\s+/)[0], kind } }
+}
+export const $cin = new Keys()
+export const $ok = s => { if (s.fail && s.typed) s.typed.trouble = null; return !s.fail }
+export function $scanf (f, args) {
+  const from = text(upto0(f))
+  const s = $cin
+  s.wait()
+  let done = 0
+  let k = 0
+  const parts = from.match(/%\*?\d*(?:ll|l|h)?[a-zA-Z%]|\s+|[^%\s]/g) || []
+  for (const p of parts) {
+    if (/^\s/.test(p)) { s.skip(); continue }
+    if (p[0] !== '%') { s.skip(); if (s.text[s.at] !== p) return done; s.at++; continue }
+    const [, drop, wide, len, c] = /^%(\*?)(\d*)(ll|l|h)?([a-zA-Z%])$/.exec(p)
+    if (c !== 'c') s.skip()
+    if (s.at >= s.text.length) { s.end = true; s.typed.missed++; return done || -1 }
+    const m = (c === 'c' ? /^[^]/ : c === 's' ? /^\S+/ : 'di'.includes(c) || c === 'u' ? /^[-+]?\d+/ : 'feg'.includes(c) ? /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?/ : crash(`DOSA doesn’t know %${c} in scanf`)).exec(s.text.slice(s.at, s.at + (Number(wide) || 100000)))
+    if (!m) { s.typed.trouble = { bad: s.text.slice(s.at).split(/\s/)[0], kind: c }; return done }
+    s.at += m[0].length
+    charge(c === 's' ? m[0].length : 1)
+    if (drop) continue
+    if (k >= args.length) crash('scanf has more % signs than places to put the values')
+    const { v, t } = args[k++]
+    const need_ = c === 's' || c === 'c' ? ['char'] : 'feg'.includes(c) ? [len === 'l' ? 'double' : 'float'] : len === 'll' || len === 'l' ? ['ll', 'ull'] : ['int', 'uint', 'short']
+    if (!need_.includes(t)) crash(`scanf was told %${len || ''}${c}, but the place it should fill is of type ${t}`)
+    if (c === 's') $cpy(v, $t(m[0]))
+    else $p(v, c === 'c' ? m[0].charCodeAt(0) : 'feg'.includes(c) ? (t === 'float' ? Math.fround(Number(m[0])) : Number(m[0])) : t === 'int' ? $i32(Number(m[0])) : S(BigInt(m[0])))
+    done++
+  }
+  return done
 }
 export function $rd (s, kind, old) {
+  s.wait()
   while (/\s/.test(s.text[s.at] || '')) s.at++
-  const rest = s.text.slice(s.at, s.at + 400)
-  const m = s.fail ? null : (kind === 'text' ? /^\S+/ : kind === 'char' ? /^\S/ : kind === 'double' || kind === 'float' ? /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?/ : /^[-+]?\d+/).exec(rest)
-  if (!m) { s.fail = true; s.at = s.at >= s.text.length ? s.text.length : s.at; return kind === 'text' || kind === 'char' ? old : old === null ? undefined : 0 }
-  charge(m[0].length)
+  const find = kind === 'text' ? /\S+/y : kind === 'char' ? /\S/y : kind === 'double' || kind === 'float' ? /[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?/y : /[-+]?\d+/y
+  find.lastIndex = s.at
+  const m = s.fail ? null : find.exec(s.text)
+  // At the very end nothing is written, so the variable keeps its old value.
+  if (!m) { const over = s.at >= s.text.length; s.miss(kind); return over && old === undefined ? undefined : kind === 'text' || kind === 'char' ? old : old === null ? undefined : 0 }
+  charge(kind === 'text' ? m[0].length : 1)
   s.at += m[0].length
-  return kind === 'text' ? $t(m[0]) : kind === 'char' ? m[0].charCodeAt(0) : kind === 'double' || kind === 'float' ? Number(m[0]) : S(BigInt(m[0]))
+  if (kind !== 'char' && s.at >= s.text.length) s.end = true
+  return kind === 'text' ? $t(m[0]) : kind === 'char' ? m[0].charCodeAt(0) : kind === 'double' || kind === 'float' ? Number(m[0]) : fits(s, kind, BigInt(m[0]))
+}
+// A number too big for its type becomes the biggest one that fits, and the read counts as failed.
+const RANGE = { int: [-(2n ** 31n), 2n ** 31n - 1n], short: [-32768n, 32767n], ll: [-(2n ** 63n), 2n ** 63n - 1n] }
+function fits (s, kind, v) {
+  const [low, high] = RANGE[kind] || [v, v]
+  if (v >= low && v <= high) return S(v)
+  s.miss(kind)
+  return S(v < low ? low : high)
 }
 export function $line (s, to, by = 10) {
-  if (s.at >= s.text.length || s.fail) { s.fail = true; to.a = row(CHAR); return s }
+  s.wait()
+  if (s.at >= s.text.length || s.fail) { s.miss('text'); to.a = row(CHAR); return s }
   const end = s.text.indexOf(String.fromCharCode(by), s.at)
   const part = s.text.slice(s.at, end < 0 ? undefined : end)
   charge(part.length)
+  if (end < 0) s.end = true
   s.at = end < 0 ? s.text.length : end + 1
   to.a = codes(part)
   return s
@@ -752,7 +914,6 @@ export const $minn = (a, b) => b < a ? b : a
 export const $pow = (a, b) => a === 1 || (a === -1 && !Number.isFinite(b)) ? 1 : Number.isInteger(a) && Number.isInteger(b) && b >= 0 && b < 1100 ? Number(BigInt(a) ** BigInt(b)) : a ** b
 export const $round = x => { const r = Math.sign(x) * Math.floor(Math.abs(x)); return Math.abs(x - r) >= 0.5 ? r + Math.sign(x) : r }
 export const $inf = x => x === Infinity || x === -Infinity
-export const $h = k => { let h = 5381; for (const c of typeof k === 'object' && k ? k.a : String(k)) h = (Math.imul(h, 33) ^ (typeof c === 'string' ? c.charCodeAt(0) : c)) >>> 0; return typeof k === 'object' || typeof k === 'bigint' ? h : typeof k === 'boolean' ? Number(k) : k < 0 ? $u64(k) : k }
 export const $ctz = v => { v = BigInt(v); if (!v) return 32; let n = 0; while (!(v & 1n)) { v >>= 1n; n++ } return n }
 export const $clz = v => 64 - (v ? BigInt(v).toString(2).length : 0)
 export const $assert = (ok, what) => { if (!ok) crash(`assert(${what}) failed`) }
@@ -811,6 +972,8 @@ export function view (v) {
   if (v.$dead) return { p: 'deleted memory' }
   const w = v.$view?.()
   if (w === undefined || typeof w === 'string') return w === undefined ? v : w
+  if (w.p !== undefined) return w
+  if (w.only) return view(box(...w.only))
   if (w.items) return some(w.items, w.t)
   if (w.set) return new Set([...w.set].slice(0, 61).map(x => box(w.t, x)))
   if (w.map) return new Map(w.map.slice(0, 61).map(p => [box(p.t[0], p.first), box(p.t[1], p.second)]))
@@ -879,6 +1042,7 @@ function fit (v, t) {
       return nodes(v, t.c())
     }
   }
+  if (t.c && t.c().$opt) { const o = t.make(); if (v !== null && v !== undefined && !(Array.isArray(v) && !v.length)) { o.on = true; o.kept = $lit(v, t.c().$opt()) } return o }
   if (v === null || v === undefined) return wrong()
   if (t.c && Array.isArray(v) && !v.length) return t.make()
   if (t.c) return typeof v === 'object' && !Array.isArray(v) ? nodes(v, t.c()) : wrong()

@@ -37,7 +37,8 @@
     <p class="key"><span>5×</span> means that line ran 5 times. The bright line is the current step.</p>
     <div class="fields">
       <label><span id="call-label">Run this</span> <small>the line that starts your code</small><input id="call" type="text" spellcheck="false" autocomplete="off"></label>
-      <label>It should give <small>the right answer, if you know it</small><input id="expect" type="text" spellcheck="false" autocomplete="off"></label>
+      <label id="typed-box" hidden><span id="typed-label">What the user types</span> <small id="typed-note">just as in a terminal</small><textarea id="typed" rows="2" spellcheck="false" autocomplete="off"></textarea></label>
+      <label><span id="expect-label">It should give</span> <small>the right answer, if you know it</small><input id="expect" type="text" spellcheck="false" autocomplete="off"></label>
     </div>
   </section>
   <div class="story">

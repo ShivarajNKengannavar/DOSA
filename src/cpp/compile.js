@@ -30,6 +30,19 @@ const isObj = t => t.k === 'c' || t.k === 'a' || t.k === 'x' || t.k === 'z' || t
 const RESERVED = new Set('let var function in of delete typeof arguments eval await yield with export debugger async get set undefined NaN Infinity Math Number BigInt String Object Array Map Set Symbol name null super extends package interface implements instanceof finally import abstract final byte native transient'.split(' '))
 const HELPERS = new Set(['ordered', 'range', 'descending', 'shuffled', 'word', 'brackets', 'same', 'square', 'pairs', 'graph', 'linked', 'tree', 'words'])
 const NODES = {
+  optional: `struct nullopt_t {};
+template <typename T> class optional { public: bool on; T kept;
+  optional() : on(false), kept() {} optional(nullopt_t x) : on(false), kept() {} optional(const T& x) : on(true), kept(x) {}
+  bool has_value() const { return on; } explicit operator bool() const { return on; }
+  T& value() { if (!on) throw bad_optional_access(); return kept; } const T& value() const { if (!on) throw bad_optional_access(); return kept; }
+  T& operator*() { __filled(on); return kept; } const T& operator*() const { __filled(on); return kept; }
+  T* operator->() { __filled(on); return &kept; } const T* operator->() const { __filled(on); return &kept; }
+  T value_or(const T& x) const { if (on) return kept; return x; }
+  void reset() { on = false; kept = T(); } T& emplace(const T& x) { on = true; kept = x; return kept; }
+  bool operator==(nullopt_t x) const { return !on; } bool operator!=(nullopt_t x) const { return on; }
+  bool operator==(const optional& o) const { return on == o.on && (!on || kept == o.kept); } bool operator!=(const optional& o) const { return !(*this == o); }
+  bool operator<(const optional& o) const { return o.on && (!on || kept < o.kept); }
+};`,
   ListNode: 'struct ListNode { int val; ListNode *next; ListNode() : val(0), next(nullptr) {} ListNode(int x) : val(x), next(nullptr) {} ListNode(int x, ListNode *next) : val(x), next(next) {} };',
   TreeNode: 'struct TreeNode { int val; TreeNode *left; TreeNode *right; TreeNode() : val(0), left(nullptr), right(nullptr) {} TreeNode(int x) : val(x), left(nullptr), right(nullptr) {} TreeNode(int x, TreeNode *left, TreeNode *right) : val(x), left(left), right(right) {} };'
 }
@@ -89,8 +102,8 @@ const close = (a, b) => {
 }
 
 export function compile (code, { friendly = false } = {}) {
-  const extra = Object.keys(NODES).filter(n => new RegExp(`\\b${n}\\b`).test(code) && !new RegExp(`(struct|class)\\s+${n}\\b\\s*[{;:]`).test(code))
-  const known = extra.map(n => [n, 'type'])
+  const extra = Object.keys(NODES).filter(n => new RegExp(n === 'optional' ? 'optional|nullopt' : `\\b${n}\\b`).test(code) && !new RegExp(`(struct|class)\\s+${n}\\b\\s*[{;:]`).test(code))
+  const known = extra.map(n => [n, n === 'optional' ? 'template' : 'type'])
   const tree = parser(code, { friendly, names: known }).program()
   const strictStd = tree.includes && !tree.allStd
   const fail = (m, node) => { throw new CppError(m, node?.loc?.start.line ?? node?.line ?? at?.loc?.start.line ?? 1) }
@@ -115,6 +128,7 @@ export function compile (code, { friendly = false } = {}) {
   let boxes = false
 
   const root = { types: new Map(), up: null }
+  let several = false
   const newFn = extra => ({ id: ++unique, temps: [], ret: VOID, up: null, ...extra })
   const outer = newFn({ outer: true })
   let cx = { fn: outer, cls: null, env: root, scopes: [] }
@@ -127,7 +141,7 @@ export function compile (code, { friendly = false } = {}) {
   function findType (name) {
     for (let e = cx.env; e; e = e.up) {
       if (e.types.has(name)) return e.types.get(name)
-      for (let c = e.cls; c; c = c.base?.c) if (c.env.types.has(name)) return c.env.types.get(name)
+      if (e.cls) for (const c of chainOf(e.cls)) if (c.env.types.has(name)) return c.env.types.get(name)
     }
     return null
   }
@@ -165,6 +179,7 @@ export function compile (code, { friendly = false } = {}) {
     if (n in RANK || n === 'void') return B(n)
     const hit = !ast.std && findType(n)
     if (hit) return entry(hit, ast, n)
+    if (n === 'nullopt_t' || n === 'optional') { const own = findType(n); if (own) return entry(own, ast, n) }
     if (ALIAS[n]) return B(ALIAS[n])
     needStd(n, ast.std, ast)
     if (n === 'string' || n === 'string_view') return STR
@@ -172,7 +187,8 @@ export function compile (code, { friendly = false } = {}) {
     if (n === 'ostream') return { k: 'o' }
     if (EXCEPTIONS.has(n)) return { k: 'x', n }
     if (n === 'mt19937') return { k: 'rng' }
-    if (['optional', 'forward_list', 'istream', 'ios', 'ios_base'].includes(n)) fail(`DOSA doesn’t have ${n} yet`, ast)
+    if (n === 'istream') return { k: 'z' }
+    if (['forward_list', 'ios', 'ios_base'].includes(n)) fail(`DOSA doesn’t have ${n} yet`, ast)
     if (!ast.a) { if (FUNCTORS.has(n)) return S(n); return { k: 'open', n } }
     const a = ast.a.map(x => x.value ? { value: number(x, ast) } : type(x))
     const plus = (from, make) => { for (let i = a.length; i < from; i++) a.push(make(i)) }
@@ -271,7 +287,7 @@ export function compile (code, { friendly = false } = {}) {
       case 'bitset': return `new $Bits(null,${js})`
       case 'priority_queue': return `$Heap.of(${desc(t.a[0])},${orderOf(t.a[2], t.a[0])},${js})`
     }
-    return `((m,a)=>{for(const x of a)m.add_(x);return m})(${fresh(t)},${js})`
+    return `((m,a)=>{if(m.many&&m.all)m.all([...a]);else for(const x of a)m.add_(x);return m})(${fresh(t)},${js})`
   }
   function orderOf (t, item, given) {
     if (given) return callable(given, [item, item], BOOL).js
@@ -373,8 +389,22 @@ export function compile (code, { friendly = false } = {}) {
   // ---- values, copies and conversions
   // A value of its own: copied if somebody else still holds it.
   const own = e => e.lv && !e.moved && e.t.k === 'c' && e.t.c.noCopy ? fail(`call to deleted constructor of '${e.t.c.show}': it can’t be copied`, at) : !isObj(e.t) ? e.js : e.moved ? `$mv(${e.js})` : e.lv ? `$cp(${e.js})` : e.js
-  const extendsC = (c, up) => { for (let b = c; b; b = b.base?.c) if (b === up) return true; return false }
-  const excOf = c => { for (let b = c; b; b = b.base?.c) if (b.base?.k === 'x') return b.base.n; return null }
+  // A class, then everything it is built on. A class with several parents lists the first parent's side first.
+  const chainOf = (c, out = []) => { if (!out.includes(c)) { out.push(c); for (const { t } of c.bases) if (t.k === 'c') chainOf(t.c, out) } return out }
+  const extendsC = (c, up) => chainOf(c).includes(up)
+  const excOf = c => { for (const b of chainOf(c)) for (const { t } of b.bases) if (t.k === 'x') return t.n; return null }
+  // The nearest class that has a name. Two unrelated parents offering it is an error, as in real C++.
+  function nearest (c, has, name) {
+    if (has(c)) return c
+    let hit = null
+    for (const { t } of c.bases) {
+      const found = t.k === 'c' && nearest(t.c, has, name)
+      if (!found || found === hit || (hit && extendsC(hit, found))) continue
+      if (hit && !extendsC(found, hit)) { if (/^\w+$/.test(name)) fail(`member '${name}' found in multiple base classes of different types ('${hit.show}' and '${found.show}'). Say which one, such as ${hit.name}::${name}`, at); continue }
+      hit = found
+    }
+    return hit
+  }
   const excIsa = (n, up) => { for (; n; n = EXC_UP[n]) if (n === up) return true; return false }
 
   // How well a value fits a parameter: 0 is exact, null is impossible.
@@ -450,9 +480,9 @@ export function compile (code, { friendly = false } = {}) {
     if (to.k === 's' && to.n === 'pair') { const t = temp(); const at = k => conv({ js: `${t}.${k}`, t: f.a[k === 'first' ? 0 : 1], lv: e.lv }, to.a[k === 'first' ? 0 : 1], node); return `(${t}=${e.js},new $Pair(${at('first')},${at('second')},${q(to.a.map(tag))}))` }
     if (to.k === 's' && to.n === 'tuple') { const t = temp(); return `(${t}=${e.js},new $Tup([${to.a.map((x, i) => conv({ js: `${t}.v[${i}]`, t: f.a[i], lv: e.lv }, x, node))}],${q(to.a.map(tag))}))` }
     if (isSmart(to)) return own(e)
-    if (f.k === 'c' && to.k !== 'c') { const m = converter(f.c, to); if (m) return conv({ js: `${e.js}.${m.js}()`, t: m.ret }, to, node) }
+    if (f.k === 'c' && to.k !== 'c') { const m = converter(f.c, to); if (m) use(m); if (m) return conv({ js: `${e.js}.${m.js}()`, t: m.ret }, to, node) }
     if (to.k === 'c' && f.k === 'c' && extendsC(f.c, to.c)) return `((a,b)=>{for(const k of ${to.c.js}.$names)b[k]=$cp(a[k]);return b})(${e.js},new ${to.c.js}())`
-    if (to.k === 'c') { const m = f.k === 'c' && converter(f.c, to); return m ? `${e.js}.${m.js}()` : construct(to, [e], node, { implicit: true }).js }
+    if (to.k === 'c') { const m = f.k === 'c' && converter(f.c, to); if (m) use(m); return m ? `${e.js}.${m.js}()` : construct(to, [e], node, { implicit: true }).js }
     return own(e)
   }
   const chars = a => a.every(c => c > 0) ? q(String.fromCharCode(...a)) : `[${a}]`
@@ -581,14 +611,13 @@ export function compile (code, { friendly = false } = {}) {
   }
   function pureOf (c) {
     const open = new Map()
-    const chain = []
-    for (let b = c; b; b = b.base?.c) chain.unshift(b)
+    const chain = chainOf(c).reverse()
     for (const b of chain) for (const list of b.methods.values()) for (const m of list) if (m.virtual) { sign(m); const k = m.name + m.ps.map(key); if (m.pure) open.set(k, m); else open.delete(k) }
     return [...open.values()][0]
   }
 
   // ---- functions
-  const methods = (c, name) => { const out = []; for (let b = c; b; b = b.base?.c) if (b.methods.has(name)) { out.push(...b.methods.get(name)); break } return out }
+  const methods = (c, name) => { const k = nearest(c, b => b.methods.has(name), name); return k ? [...k.methods.get(name)] : [] }
   // void Box<U>::put(U x), when the class calls it T.
   const renamed = m => { for (const [a, b] of m.cls?.decl.renames || []) if (!m.cls.env.types.has(a)) m.cls.env.types.set(a, m.cls.env.types.get(b)) }
   function sign (m) {
@@ -599,7 +628,8 @@ export function compile (code, { friendly = false } = {}) {
       m.ret = m.returns ? type(m.returns) : VOID
       if (m.ret.k === 'auto') m.ret = null
       if (m.virtual === undefined) return m
-      for (let b = m.cls.base?.c; b; b = b.base?.c) for (const o of b.methods.get(m.name) || []) if ((sign(o), o.virtual) && o.ps.map(key).join() === m.ps.map(key).join() && !o.cv === !m.cv) { m.virtual = true; m.js = o.js }
+      let twin = false
+      for (const b of chainOf(m.cls).slice(1)) for (const o of b.methods.get(m.name) || []) if ((sign(o), o.virtual) && o.ps.map(key).join() === m.ps.map(key).join() && !o.cv === !m.cv) { m.virtual = true; if (m.name === '~') continue; if (!twin) { twin = true; m.js = o.js } else if (o.js !== m.js) (m.cls.twins ||= new Map()).set(o.js, m.js) }
       if (m.name === '~') m.js = '$d'
       if (m.override && !m.virtual) fail(`'${m.name}' is marked override, but no parent class has a matching virtual function`, m.node)
       return m
@@ -813,9 +843,8 @@ export function compile (code, { friendly = false } = {}) {
     return e
   }
 
-  const chainOf = c => { const out = []; for (let b = c; b; b = b.base?.c) out.push(b); return out }
-  const allFields = c => chainOf(c).reverse().flatMap(b => [...b.fields.values()])
-  const fieldOf = (c, name) => { for (const b of chainOf(c)) if (b.fields.has(name)) return b.fields.get(name); return null }
+  const allFields = (c, seen = new Set()) => { if (seen.has(c)) return []; seen.add(c); return [...c.bases.flatMap(({ t }) => t.k === 'c' ? allFields(t.c, seen) : []), ...c.fields.values()] }
+  const fieldOf = (c, name) => nearest(c, b => b.fields.has(name), name)?.fields.get(name) || null
   function inside (c) {
     for (let k = cx.cls; k; k = k.outer) if (k === c || extendsC(k, c)) return true
     return c.friends.has(cx.fn.name) || (cx.cls && c.friends.has(cx.cls.name))
@@ -848,6 +877,7 @@ export function compile (code, { friendly = false } = {}) {
       if (list.length) { if (!list.every(m => m.static)) { if (k !== cx.cls || cx.fn.static) fail(`call to non-static member function '${name}' without an object argument`, node); capturesThis(node) } return { js: '', t: { k: 'fn', name, list, on: 'this' }, node, implicit: true } }
       const e = k.env.values.get(name)
       if (e) return e
+      if (name === 'what' && k === cx.cls && excOf(k) && !cx.fn.static) { capturesThis(node); return { js: '(()=>this.$what())', t: { k: 'f', ret: CSTR, ps: [] } } }
     }
     return null
   }
@@ -878,11 +908,14 @@ export function compile (code, { friendly = false } = {}) {
     const c = CONSTANTS[name]
     if (c) return { js: lit(c[1]), t: B(c[0]), value: c[1] }
     if (name === 'cout' || name === 'cerr' || name === 'clog') { needStd(name, n.std, n); return { js: name === 'cout' ? '$cout' : '$cerr', t: { k: 'o' }, lv: true } }
-    if (name === 'cin') fail('DOSA can’t read typed input with cin. Give the variable a value in the code instead', n)
+    if (name === 'cin') { needStd(name, n.std, n); return { js: '$cin', t: { k: 'z' }, lv: true } }
+    if (name === 'nullopt' && findType('nullopt_t')) return construct(type({ n: 'nullopt_t' }), [], n)
+    if (name === 'ws') return { js: '$ws', t: { k: 'man' } }
+    if (name === 'EOF') return { js: '(-1)', t: INT, value: -1 }
     if (MANIP.has(name)) { needStd(name, n.std, n); return { js: `$m.${name}`, t: { k: 'man' } } }
     if ((boxes || friendly) && HELPERS.has(name)) return { js: name, t: { k: 'helper' } }
     if (BUILT[name]) { if (!BARE.has(name)) needStd(name, n.std, n); return { js: name, t: { k: 'std', name } } }
-    if (['optional', 'variant', 'async', 'thread', 'mutex', 'regex', 'format', 'filesystem', 'chrono', 'ranges', 'any', 'execution'].includes(name)) fail(`DOSA doesn’t have ${name} yet`, n)
+    if (['variant', 'async', 'thread', 'mutex', 'regex', 'format', 'filesystem', 'chrono', 'ranges', 'any', 'execution'].includes(name)) fail(`DOSA doesn’t have ${name} yet`, n)
     return undeclared(name, n)
   }
   const MANIP = new Set('endl flush fixed scientific defaultfloat boolalpha noboolalpha left right showpos hex oct dec'.split(' '))
@@ -906,7 +939,7 @@ export function compile (code, { friendly = false } = {}) {
   function toBool (e, node) {
     const { t } = e
     if (t.k === 'b' && t.n === 'bool') return e.js
-    if (t.k === 'z') return `(!${e.js}.fail)`
+    if (t.k === 'z') return `$ok(${e.js})`
     if (t.k === 'null') return 'false'
     if (isSmart(t) || t.k === 'f' || (t.k === 's' && t.n === 'function')) return `(${e.js}!==null)`
     if (t.k === 'p' || isB(asB(t)) || t.k === 'c' || t.k === 'lit') return conv(e, BOOL, node)
@@ -999,9 +1032,11 @@ export function compile (code, { friendly = false } = {}) {
   function shiftIn (s, b, node) {
     const hit = b.t.k === 'c' && overload('operator>>', [{ ...s, lv: true }, b], node)
     if (hit) return hit
+    if (b.t.k === 'man' && b.js === '$ws') return { js: `${s.js}.skip()`, t: s.t, lv: true }
     if (!b.lv || b.t.cv) fail('>> needs a variable to read into', node)
+    if (b.t.k === 'a' && b.t.of.n === 'char') return { js: `$in(${s.js},"text",$v=>{$cpy($E(${b.js}.a,0),$v)})`, t: s.t, lv: true }
     const raw = b.v?.blank ? { ...b, js: b.v.js } : b
-    return { js: isStr(b.t) ? `$in(${s.js},"text",$v=>{${b.js}.$set($v)})` : `$in(${s.js},${q(printKind(b, node))},$v=>{${raw.set(num('$v', 'll', b.t.n === 'char' || isReal(b.t) || b.t.n === 'bool' ? 'll' : b.t.n))}})`, t: s.t, lv: true }
+    return { js: isStr(b.t) ? `$in(${s.js},"text",$v=>{${b.js}.$set($v)})` : `$in(${s.js},${q(printKind(b, node) === 'int' && b.t.k === 'b' ? b.t.n : printKind(b, node))},$v=>{${raw.set(num('$v', 'll', b.t.n === 'char' || isReal(b.t) || b.t.n === 'bool' ? 'll' : b.t.n))}})`, t: s.t, lv: true }
   }
 
   // Changes a place: x = make(x).
@@ -1089,10 +1124,11 @@ export function compile (code, { friendly = false } = {}) {
   function memberOf (o, name, n) {
     const { t } = o
     if (t.k === 'c') {
-      const f = fieldOf(t.c, name)
+      const from = n.part ? chainOf(t.c).find(b => b.name === n.part) || fail(`'${n.part}' is not a parent of '${t.c.show}'`, n) : t.c
+      const f = fieldOf(from, name)
       if (f) { allowed(f, name, n); const e = field(o.js, f, t.cv); if (!o.lv && !o.self) e.lv = isObj(e.t); return e }
-      const l = methods(t.c, name)
-      if (l.length) return { js: '', t: { k: 'fn', name, list: l, on: o.js }, on: o, node: n }
+      const l = methods(from, name)
+      if (l.length) return { js: '', t: { k: 'fn', name, list: l, on: o.js, exact: !!n.part }, on: o, node: n }
       if (name === 'what' && excOf(t.c)) return { js: `(()=>${o.js}.$what())`, t: { k: 'f', ret: CSTR, ps: [] } }
       fail(`no member named '${name}' in '${t.c.show}'`, n)
     }
@@ -1293,7 +1329,7 @@ export function compile (code, { friendly = false } = {}) {
       if (t.n === 'array') { const [s, a] = bytes(t.a[0], n); return [s * t.a[1].value, a] }
       return t.n === 'pair' ? sum(t.a.map(x => bytes(x, n))) : [24, 8]
     }
-    if (t.k === 'c' && !t.c.base && ![...t.c.methods.values()].flat().some(m => m.virtual)) return sum([...t.c.fields.values()].filter(f => !f.static).map(f => bytes(f.t, n)))
+    if (t.k === 'c' && !t.c.bases.length && ![...t.c.methods.values()].flat().some(m => m.virtual)) return sum([...t.c.fields.values()].filter(f => !f.static).map(f => bytes(f.t, n)))
     return fail(`the size of '${show(t)}' depends on the compiler, so DOSA doesn’t guess it`, n)
   }
   const sum = list => { let s = 0; let most = 1; for (const [b, a] of list) { s = Math.ceil(s / a) * a + b; most = Math.max(most, a) } return [Math.max(1, Math.ceil(s / most) * most), most] }
@@ -1354,6 +1390,7 @@ export function compile (code, { friendly = false } = {}) {
       const given = pass(m, args, n)
       if (!m.cls || m.static) return result(`${m.js}(${given})`, r)
       if (t.fixed) return result(`${m.cls.js}.prototype.${m.js}.call(this${given && ',' + given})`, r)
+      if (t.exact) return result(`${m.cls.js}.prototype.${m.js}.call(${t.on}${given && ',' + given})`, r)
       return result(`${t.on}.${m.js}(${given})`, r)
     }
     if (t.k === 'l') {
@@ -1367,7 +1404,7 @@ export function compile (code, { friendly = false } = {}) {
       return result(`$call(${f.js},${q(f.v?.name || 'this')})(${args.map((a, i) => conv(a, g.ps[i], n))})`, g.ret)
     }
     if (t.k === 'c') { const hit = methods(t.c, 'operator()'); if (hit.length) { const m = choose(hit, args, n, `'${show(t)}'`); use(m); return result(`${f.js}.${m.js}(${pass(m, args, n)})`, returnOf(m, n)) } }
-    if (t.k === 's' && FUNCTORS.has(t.n)) { if (t.n === 'hash') return { js: `$h(${borrow(args[0], t.a[0], n)})`, t: ULL }; const of = t.a[0] || plain(args[0].t); return { js: `${functor(t.n, of)}(${args.map(a => borrow(a, of, n))})`, t: t.n === 'plus' ? of : BOOL } }
+    if (t.k === 's' && FUNCTORS.has(t.n)) { if (t.n === 'hash') return { js: `$h(${borrow(args[0], t.a[0], n)}${isReal(t.a[0]) ? ',' + q(t.a[0].n) : ''})`, t: ULL }; const of = t.a[0] || plain(args[0].t); return { js: `${functor(t.n, of)}(${args.map(a => borrow(a, of, n))})`, t: t.n === 'plus' ? of : BOOL } }
     if (t.k === 'rng') return { js: `${f.js}.next()`, t: UINT }
     return fail(`called object type '${show(t)}' is not a function or function pointer`, n)
   }
@@ -1384,8 +1421,11 @@ export function compile (code, { friendly = false } = {}) {
     const no = () => fail(`no member named '${name}' in '${show(t)}'${t.k === 's' && t.n === 'stack' && name === 'back' ? '. A stack has top()' : ''}`, callee)
     if (t.k === 'z') {
       if (name === 'str') return args.length ? { js: `${o.js}.strSet(${borrow(args[0], STR, n)})`, t: VOID } : { js: `${o.js}.str()`, t: STR }
+      if (name === 'get' && args.length === 1) { writable(args[0], n); const k = temp(); const raw = args[0].v?.blank ? { ...args[0], js: args[0].v.js } : args[0]; return { js: `(${k}=${o.js}.get(),${k}<0||(${raw.set(k)}),${o.js})`, t: { k: 'z' }, lv: true } }
       if (name === 'get') return { js: `${o.js}.get()`, t: INT }
-      if (['eof', 'good', 'fail'].includes(name)) return { js: name === 'eof' ? `${o.js}.eof()` : name === 'fail' ? `${o.js}.fail` : `(!${o.js}.fail)`, t: BOOL }
+      if (['eof', 'good', 'fail'].includes(name)) return { js: name === 'eof' ? `${o.js}.eof()` : name === 'fail' ? `(!$ok(${o.js}))` : `($ok(${o.js})&&!${o.js}.end)`, t: BOOL }
+      if (name === 'peek') return { js: `${o.js}.peek()`, t: INT }
+      if (name === 'ignore') return { js: `${o.js}.ignore(${args.length ? `Number(${conv(args[0], LL, n)})` : ''}${args[1] ? ',' + conv(args[1], INT, n) : ''})`, t: { k: 'z' }, lv: true }
       if (name === 'clear') return { js: `${o.js}.clear()`, t: VOID }
       return no()
     }
@@ -1561,12 +1601,12 @@ export function compile (code, { friendly = false } = {}) {
     const own_ = inits.get(c.name)
     if (own_) { const other = choose(c.makes, list(own_.arguments), own_, `'${c.show}'`, true); use(other); return `this.${other.js}(${pass(other, list(own_.arguments), own_)});` }
     let js = ''
-    if (c.base) {
-      const name = c.base.k === 'x' ? c.base.n : c.base.c.name
+    js += parents(c, m.node, base => {
+      const name = base.k === 'x' ? base.n : base.c.name
       const i = inits.get(name)
       inits.delete(name)
-      js += parentOf(c, i ? list(i.arguments) : [], i || m.node)
-    }
+      return i
+    })
     for (const f of c.fields.values()) {
       if (f.static) continue
       const i = inits.get(f.name)
@@ -1577,8 +1617,13 @@ export function compile (code, { friendly = false } = {}) {
     for (const i of inits.values()) fail(`member initializer '${i.name}' does not name a non-static data member or base class`, i)
     return js
   }
-  function parentOf (c, args, node) {
-    const { base } = c
+  // Shared (virtual) parents first, then the others in the order they are written.
+  const sharedOf = c => { const out = []; const go = k => { for (const { t, shared } of k.bases) if (t.k === 'c') { go(t.c); if (shared && !out.includes(t.c)) out.push(t.c) } }; go(c); return out }
+  function parents (c, node, initFor) {
+    const set = base => { const i = initFor(base); return parentOf(base, i ? list(i.arguments) : [], i || node) }
+    return sharedOf(c).map(b => `if($once(this,${q(b.js)})){${set({ k: 'c', c: b })}}`).join('') + c.bases.filter(b => !b.shared).map(b => set(b.t)).join('')
+  }
+  function parentOf (base, args, node) {
     if (base.k === 'x') return `this.n=${q(base.n)};${args.length ? `this.m=String(${borrow(args[0], STR, node)});` : ''}`
     const b = base.c
     if (!b.makes.length) return `${b.js}.prototype.$c0.call(this,false);`
@@ -1619,7 +1664,7 @@ export function compile (code, { friendly = false } = {}) {
     if (t.k === 'c') {
       if (cleans.has(t.c)) return cleans.get(t.c)
       cleans.set(t.c, false)
-      const yes = t.c.methods.has('~') || !!(t.c.base?.c && drops(t.c.base)) || [...t.c.fields.values()].some(f => !f.static && drops(f.t))
+      const yes = t.c.methods.has('~') || t.c.bases.some(b => b.t.k === 'c' && drops(b.t)) || [...t.c.fields.values()].some(f => !f.static && drops(f.t))
       cleans.set(t.c, yes)
       return yes
     }
@@ -1885,7 +1930,7 @@ export function compile (code, { friendly = false } = {}) {
           js += push(() => {
             const t = h.typ && type(h.typ)
             const of = t && (t.k === 'r' ? t.of : t)
-            const test = !of ? 'true' : of.k === 'x' ? `$isa(${c}.value,${q(of.n)})` : of.k === 'c' ? `${c}.value instanceof ${of.c.js}` : `${c}.key===${q(isC(of) ? 'char*' : key(plain(of)))}`
+            const test = !of ? 'true' : of.k === 'x' ? `$isa(${c}.value,${q(of.n)})` : of.k === 'c' ? `$kin(${c}.value,${of.c.js})` : `${c}.key===${q(isC(of) ? 'char*' : key(plain(of)))}`
             const v = h.param && declare(h.param.name, t.k === 'r' ? (isObj(of) ? t : of) : t, h)
             return `if(${test}){${v ? `let ${v.js}=${t.k === 'r' ? `${c}.value` : `$cp(${c}.value)`};${handle(v)}` : ''}${within({ caught: c }, () => mark(h) + block(h.body.body))}}else `
           })
@@ -1928,7 +1973,7 @@ export function compile (code, { friendly = false } = {}) {
   }
   function shell (decl, args) {
     const id = ++unique
-    const c = { id, js: `C$${/^\w+$/.test(decl.name) ? decl.name : 'x'}$${id}`, name: decl.name, show: decl.name + (args.length ? `<${args.map(a => a.k ? show(a) : a.value).join(', ')}>` : ''), decl, args, outer: decl.outer, fields: new Map(), methods: new Map(), makes: [], friends: new Set(), base: null, done: false }
+    const c = { id, js: `C$${/^\w+$/.test(decl.name) ? decl.name : 'x'}$${id}`, name: decl.name, show: decl.name + (args.length ? `<${args.map(a => a.k ? show(a) : a.value).join(', ')}>` : ''), decl, args, outer: decl.outer, fields: new Map(), methods: new Map(), makes: [], friends: new Set(), base: null, bases: [], twins: null, done: false }
     c.env = { types: new Map(), values: new Map(), up: decl.env, cls: c }
     ;(decl.tparams || []).forEach((p, i) => c.env.types.set(p.name, args[i].k ? { t: args[i] } : { constant: args[i].value }))
     return c
@@ -1958,10 +2003,17 @@ export function compile (code, { friendly = false } = {}) {
     within({ cls: c, env: c.env, scopes: [], fn: outer, prelude }, () => {
       for (const b of n.bases || []) {
         const t = type(b)
-        if (c.base) fail('DOSA can’t follow more than one parent class yet', n)
         if (t.k === 'c' && !t.c.done) fail(`base class has incomplete type`, n)
         if (t.k !== 'c' && t.k !== 'x') fail(`DOSA can’t build a class on '${show(t)}'`, n)
-        c.base = t
+        if (c.bases.some(o => key(o.t) === key(t))) fail(`base class '${show(t)}' specified more than once as a direct base class`, n)
+        c.bases.push({ t, shared: b.shared })
+      }
+      // JavaScript classes have one parent, so the first one leads. An error type has to lead if there is one.
+      c.base = (c.bases.find(b => b.t.k === 'x' || excOf(b.t.c)) || c.bases[0])?.t
+      if (c.bases.length > 1) {
+        const met = new Map()
+        const go = k => { for (const { t, shared } of k.bases) if (t.k === 'c') { if (met.has(t.c)) { if (!shared || !met.get(t.c)) fail(`'${c.name}' gets two copies of '${t.c.show}', one through each parent. Write “virtual public ${t.c.show}” in the classes between them, so they share one`, n); continue } met.set(t.c, !!shared); go(t.c) } }
+        go(c)
       }
       for (const m of n.body.body) {
         if (['ClassDeclaration', 'EnumDeclaration', 'TypeAlias'].includes(m.type)) { register(m, c.env, c); continue }
@@ -1973,7 +2025,7 @@ export function compile (code, { friendly = false } = {}) {
             if (c.fields.has(name)) fail(`duplicate member '${name}'`, d)
             if (t.k === 'auto') fail("'auto' is not allowed in a class member", d)
             if (!st && t.k === 'c' && !t.c.done) fail(`field has incomplete type '${show(t)}'`, d)
-            const f = { name, t, init: d.init, node: d, static: st, access: m.access, cls: c, mutable: m.mods?.has('mutable'), js: st ? `${c.js}$${name}` : (fieldOf(c, name) || ['constructor', 'prototype', '__proto__', 'n', 'm'].includes(name)) ? `${name}$${++unique}` : name }
+            const f = { name, t, init: d.init, node: d, static: st, access: m.access, cls: c, mutable: m.mods?.has('mutable'), js: st ? `${c.js}$${name}` : (several || fieldOf(c, name) || ['constructor', 'prototype', '__proto__', 'n', 'm'].includes(name)) ? `${name}$${++unique}` : name }
             c.fields.set(name, f)
             if (st) { heads.push(f.js); if (d.init && t.cv && isB(t)) { const v = attempt(() => { const e = ex(d.init.declared ? d.init.arguments[0] : d.init); return e.value !== undefined ? { v: cast(plain(t), e, d).value } : null }); if (v?.v !== undefined) f.value = v.v } later.push(f) }
           }
@@ -2002,18 +2054,19 @@ export function compile (code, { friendly = false } = {}) {
     const names = allFields(c).filter(f => !f.static)
     const exc = excOf(c)
     classJs.push(`class ${c.js} extends ${c.base?.k === 'c' ? c.base.c.js : c.base ? '$ObjX' : '$Obj'}{}${c.js}.$name=${q(c.show)};${c.js}.$names=${q(names.map(f => f.js))};${c.js}.$tags=${q(names.map(f => tag(f.t.k === 'r' ? f.t.of : f.t)))};${c.js}.$own=${q(names.filter(f => isObj(f.t)).map(f => f.js))};${c.js}.$links=${q(names.filter(f => pointee(f.t)?.c === c).map(f => f.js))};`)
+    if (c.decl.prelude && c.name === 'optional') classJs.push(`${c.js}.prototype.$view=function(){return this.on?{only:[${q(tag(c.args[0]))},this.kept]}:{p:'empty'}};${c.js}.$opt=()=>${desc(c.args[0])};`)
     if (exc) classJs.push(`${c.js}.prototype.$exc=function(){return ${q(exc)}};`)
     // Bodies wait until everything has been declared.
     queue.push(() => {
       const kept = [recording, source]
       ;[recording, source] = [false, prelude || code]
       within({ cls: c, env: { types: new Map(), values: new Map(), up: c.env }, scopes: [new Map()], prelude, fn: newFn({ name: c.name }) }, () => {
-        const parent = plainMade && c.base ? parentOf(c, [], c.decl.node) : ''
+        const parent = plainMade ? parents(c, c.decl.node, () => null) : ''
         const fields = zero => mine.map(f => f.t.k === 'r' ? '' : startField(f, zero)).join('')
         if (plainMade) { const [b, z] = [fields(false), fields(true)]; code_.push(`${c.js}.prototype.$c0=function(zero){${cx.fn.temps.length ? `let ${cx.fn.temps};` : ''}${parent}${b === z ? b : `if(zero){${z}}else{${b}}`}return this};`) }
         if (c.copier) { use(c.copier); code_.push(`${c.js}.prototype.$copy=function(){return new ${c.js}().${c.copier.js}(this)};`) }
         if (c.mover) { use(c.mover); code_.push(`${c.js}.prototype.$take=function(){return new ${c.js}().${c.mover.js}(this)};`) }
-        if (drops({ k: 'c', c })) { const d = c.methods.get('~')?.[0]; code_.push(`${c.js}.prototype.$drop=function(){${d ? `${c.js}.prototype.$d.call(this);` : ''}${[...mine].reverse().filter(f => drops(f.t)).map(f => dropJs(f.t, `this.${f.js}`) + ';').join('')}${c.base?.c && drops(c.base) ? `${c.base.c.js}.prototype.$drop.call(this);` : ''}};`) }
+        if (drops({ k: 'c', c })) { const d = c.methods.get('~')?.[0]; code_.push(`${c.js}.prototype.$drop=function(inner){${d ? `${c.js}.prototype.$d.call(this);` : ''}${[...mine].reverse().filter(f => drops(f.t)).map(f => dropJs(f.t, `this.${f.js}`) + ';').join('')}${[...c.bases].reverse().filter(b => !b.shared && b.t.k === 'c' && drops(b.t)).map(b => `${b.t.c.js}.prototype.$drop.call(this,true);`).join('')}${(x => x && `if(!inner){${x}}`)(sharedOf(c).reverse().filter(b => drops({ k: 'c', c: b })).map(b => `${b.js}.prototype.$drop.call(this,true);`).join(''))}};`) }
         const w = methods(c, 'what').find(m => m.cls === c)
         if (w && exc) { use(w); code_.push(`${c.js}.prototype.$what=function(){return this.${w.js}()};`) }
       })
@@ -2046,7 +2099,7 @@ export function compile (code, { friendly = false } = {}) {
     const hit = findType(n.owner)
     if (!hit?.decl) fail(`use of undeclared identifier '${n.owner}'`, n)
     const { decl } = hit
-    if (n.type === 'VariableDeclaration') { for (const d of n.declarations) { const f = decl.c?.fields.get(d.id.name) || fail(`no member named '${d.id.name}' in '${n.owner}'`, d); f.init = d.init; f.outside = false } return }
+    if (n.type === 'VariableDeclaration') { for (const d of n.declarations) { if (decl.tparams) { const own = decl.node.body.body.flatMap(b => b.declarations || []).find(x => x.id?.name === d.id.name); if (own) { own.init = d.init; own.outside = true; continue } } const f = decl.c?.fields.get(d.id.name) || fail(`no member named '${d.id.name}' in '${n.owner}'`, d); f.init = d.init; f.outside = false } return }
     const same_ = m => m.type === 'MethodDefinition' && m.key.name === n.id.name && m.kind === n.kind && m.params.length === n.params.length && !m.cv === !n.cv
     const all = decl.node.body.body.filter(same_)
     const m = all.length > 1 ? all.find(m => m.params.every((p, i) => shape(p.typ) === shape(n.params[i].typ))) : all[0]
@@ -2060,7 +2113,7 @@ export function compile (code, { friendly = false } = {}) {
   }
 
   // ---- ready-made functions
-  const BARE = new Set('printf puts putchar abs labs llabs fabs sqrt cbrt pow floor ceil round trunc log log2 log10 exp sin cos tan asin acos atan atan2 fmod hypot isalpha isdigit isalnum isspace isupper islower ispunct isxdigit toupper tolower atoi atof strlen strcmp strcpy strcat strncpy memset memcpy rand srand time clock assert exit malloc free lround llround isnan isinf __gcd __builtin_popcount __builtin_popcountll __builtin_clz __builtin_ctz __builtin_clzll __builtin_ctzll'.split(' '))
+  const BARE = new Set('__filled printf scanf getchar puts putchar abs labs llabs fabs sqrt cbrt pow floor ceil round trunc log log2 log10 exp sin cos tan asin acos atan atan2 fmod hypot isalpha isdigit isalnum isspace isupper islower ispunct isxdigit toupper tolower atoi atof strlen strcmp strcpy strcat strncpy memset memcpy rand srand time clock assert exit malloc free lround llround isnan isinf __gcd __builtin_popcount __builtin_popcountll __builtin_clz __builtin_ctz __builtin_clzll __builtin_ctzll'.split(' '))
   const arity = (args, min, max, name, n) => { if (args.length < min || args.length > max) fail(`no matching function for call to '${name}': it takes ${min === max ? min : `${min} to ${max}`} ${max === 1 ? 'value' : 'values'}, but ${args.length} ${args.length === 1 ? 'is' : 'are'} given`, n) }
   const lessOf = (t, f, n) => f ? callable(f, [t, t], BOOL).js : (needCompare(t, '<', n), functor('less', t))
   const eqOf = (t, n) => needCompare(t, '==', n)
@@ -2157,6 +2210,8 @@ export function compile (code, { friendly = false } = {}) {
     return callStd(a, name, [], n, { object: {}, property: {} })
   }
   const BUILT = {
+    __filled: args => ({ js: `(${args[0].js}||$crash("this optional is empty, so there is nothing to read"))`, t: VOID }),
+    make_optional: (args, n) => construct({ k: 'c', c: instance(findType('optional').decl, [decay(args[0].t)], n) }, args, n),
     abs: (args, n) => { arity(args, 1, 1, 'abs', n); const t = asB(args[0].t); if (!isB(t)) fail(`no matching function for call to 'abs' with '${show(args[0].t)}'`, n); if (t.n === 'uint' || t.n === 'ull') fail("call to 'abs' is ambiguous: an unsigned value is never negative", n); const k = RANK[t.n] < 4 ? 'int' : t.n; const x = num(args[0].js, t.n, k, args[0].value); return { js: k === 'int' ? `(Math.abs(${x})|0)` : k === 'll' ? `$abs(${x})` : `Math.abs(${x})`, t: B(k) } },
     max: extreme('max'), min: extreme('min', true),
     minmax: (args, n) => { const t = decay(args[0].t); const [a, b] = [BUILT.min(args, n), BUILT.max(args, n)]; return { js: `new $Pair(${conv(a, t, n)},${conv(b, t, n)},${q([tag(t), tag(t)])})`, t: pairOf(t, t) } },
@@ -2218,9 +2273,11 @@ export function compile (code, { friendly = false } = {}) {
     memset: (args, n) => { arity(args, 3, 3, 'memset', n); const [p, v, c] = args; const of = itemOf(decay(p.t)); let base = of; while (base?.k === 'a') base = base.of; if (!base || !isB(base)) fail('memset works on arrays of plain values', n); if (v.value !== 0 && v.value !== -1 && !['char', 'bool', 'uchar'].includes(base.n)) fail('memset sets every byte, so for numbers only 0 and -1 give what you expect. Use fill', n); return { js: `$memset(${conv(p, P(of), n)},${conv(v, base, n)},${conv(c, ULL, n)},${bytes(of, n)[0]})`, t: VOID } },
     rand: () => ({ js: '$rand()', t: INT }), srand: (args, n) => ({ js: `$srand(${conv(args[0], UINT, n)})`, t: VOID }), time: () => ({ js: '1700000000', t: LL }), clock: () => ({ js: '0', t: ULL }),
     printf: (args, n) => { if (!args.length || !(isC(args[0].t))) fail('printf starts with a text in quotes', n); return { js: `$print(${args[0].js},[${args.slice(1).map(a => `{v:${a.t.k === 'a' ? `$E(${a.js}.a,0)` : a.js},t:${q(isStr(a.t) ? 'text' : isC(a.t) || (a.t.k === 'a' && a.t.of.n === 'char') ? 'cstr' : a.t.k === 'b' ? a.t.n : show(a.t))}}`)}])`, t: INT } },
+    scanf: (args, n) => { if (!args.length || !(isC(args[0].t))) fail('scanf starts with a text in quotes', n); return { js: `$scanf(${args[0].js},[${args.slice(1).map(a => { if (a.t.k === 'a') return `{v:$E(${a.js}.a,0),t:${q(show(a.t.of))}}`; if (a.t.k !== 'p') fail('scanf needs to know where to put the value. Write & in front of the variable', a.node || n); return `{v:${a.js},t:${q(a.t.of.k === 'b' ? a.t.of.n : show(a.t.of))}}` })}])`, t: INT } },
+    getchar: () => ({ js: '$cin.get()', t: INT }),
     puts: (args, n) => ({ js: `$w($w($cout,"cstr",${conv(args[0], CSTR, n)}),"char",10)`, t: INT }),
     putchar: (args, n) => ({ js: `$w($cout,"char",${conv(args[0], INT, n)})`, t: INT }),
-    getline: (args, n) => { arity(args, 2, 3, 'getline', n); if (args[0].t.k !== 'z') fail('getline here reads from a stringstream', n); return { js: `$line(${args[0].js},${args[1].js}${args[2] ? ',' + conv(args[2], CHAR, n) : ''})`, t: { k: 'z' }, lv: true } },
+    getline: (args, n) => { arity(args, 2, 3, 'getline', n); if (args[0].t.k !== 'z') fail('getline reads from cin or a stringstream', n); return { js: `$line(${args[0].js},${args[1].js}${args[2] ? ',' + conv(args[2], CHAR, n) : ''})`, t: { k: 'z' }, lv: true } },
     setprecision: (args, n) => ({ js: `$m.setprecision(${conv(args[0], INT, n)})`, t: { k: 'man' } }), setw: (args, n) => ({ js: `$m.setw(${conv(args[0], INT, n)})`, t: { k: 'man' } }), setfill: (args, n) => ({ js: `$m.setfill(${conv(args[0], CHAR, n)})`, t: { k: 'man' } }),
     assert: (args, n) => ({ js: `$assert(${toBool(args[0], n)},${q(source.slice(n.arguments[0].start, n.arguments[0].end))})`, t: VOID }),
     exit: () => fail('DOSA can’t follow exit(). Use return'), malloc: (a, n) => fail('DOSA doesn’t have malloc. Use new, or a vector', n), free: (a, n) => fail('DOSA doesn’t have free. Use delete', n),
@@ -2237,6 +2294,8 @@ export function compile (code, { friendly = false } = {}) {
   for (const [name, spec] of Object.entries(ALGOS)) BUILT[name] = (args, n) => algorithm(name, spec, args, n)
 
   // ---- the whole program
+  const lookFor = list => list.some(n => n.type === 'ClassDeclaration' && ((n.bases?.length > 1) || lookFor(n.body?.body || [])))
+  several = lookFor(tree.body)
   for (const name of extra) { cx.prelude = NODES[name]; for (const n of parser(NODES[name]).program().body) register(n, root, null); cx.prelude = undefined }
   root.values = new Map()
   const top = []
@@ -2295,7 +2354,8 @@ export function compile (code, { friendly = false } = {}) {
   // Types, classes and helpers first, then functions, then whatever runs.
   let made = null
   const assemble = () => {
-    const parts = [classJs.join(''), code_.map(fill).join(''), statics.map(fill).join(''), fill(flow)]
+    const mixes = classList.filter(c => c.bases.length > 1 || c.twins).map(c => `$mix(${c.js},[${c.bases.map(b => b.t).filter(t => t.k === 'c' && t !== c.base).map(t => t.c.js)}],${q([...c.twins || []])},[${chainOf(c).slice(1).map(b => b.js)}]);`).join('')
+    const parts = [classJs.join(''), code_.map(fill).join('') + mixes, statics.map(fill).join(''), fill(flow)]
     const types = joined()
     return `let ${[...new Set(['$t0', ...heads])].join()};${parts[0]}${types}${parts[1]}${parts[2]}/*run*/${parts[3]}`
   }

@@ -1,0 +1,7 @@
+3 rest of it
+line two
+12345678901 2.50 TRUE word
+abc 99999999999 tail
+
+last one
+x yy zzz

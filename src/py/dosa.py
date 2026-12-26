@@ -6,6 +6,47 @@ TRACE = 2000
 class Halt(BaseException):
     pass
 
+class Asks(BaseException):
+    pass
+
+# What the user types, read by input() and sys.stdin.
+class Typed:
+    def __init__(self, text=''):
+        text = text.replace('\r\n', '\n')
+        self.text = text if not text or text.endswith('\n') else text + '\n'
+        self.at = self.asked = self.missed = 0
+        self.blank = not text.strip()
+    def ask(self):
+        self.asked += 1
+        if self.blank: raise Asks
+    def take(self, end):
+        self.ask()
+        if self.at >= len(self.text): self.missed += 1
+        out = self.text[self.at:end]
+        self.at = max(self.at, min(end, len(self.text)))
+        charge(1 + len(out) // 64)
+        return out
+    def readline(self, size=-1): return self.take(self.text.find('\n', self.at) + 1 or len(self.text))
+    def read(self, size=-1): return self.take(len(self.text) if size is None or size < 0 else self.at + size)
+    def readlines(self, hint=-1): return self.read().splitlines(True)
+    def __iter__(self): return self
+    def __next__(self):
+        s = self.readline()
+        if not s: raise StopIteration
+        return s
+    def close(self): pass
+    def __enter__(self): return self
+    def __exit__(self, *_): pass
+    def report(self): return {'asked': self.asked, 'left': bool(self.text[self.at:].strip()), 'trouble': None, 'missed': self.missed}
+
+class Shown:
+    def write(self, s):
+        put(str(s))
+        return len(s)
+    def writelines(self, rows):
+        for s in rows: put(s)
+    def flush(self): pass
+
 class ListNode:
     def __init__(self, val=0, next=None):
         self.val = val
@@ -26,6 +67,8 @@ class Run:
         self.steps, self.hits, self.logs, self.frames = [], {}, [], []
         self.inputs, self.keep, self.ids = set(), [], {}
         self.halted = False
+        self.open = False
+        self.typed = Typed()
 
 run = None
 
@@ -181,16 +224,30 @@ def namespace():
     ns.update(ListNode=ListNode, TreeNode=TreeNode, deque=collections.deque, defaultdict=collections.defaultdict, Counter=collections.Counter,
               heapq=heapq, math=math, random=random, lru_cache=lru_cache, cache=functools.cache, inf=math.inf, collections=collections, functools=functools,
               ordered=ordered, descending=descending, shuffled=shuffled, word=word, words=words, same=same, brackets=brackets, square=square, pairs=pairs, graph=graph, linked=linked, tree=tree,
-              _call=_call, _check=_check, _has=_has, _cut=_cut, _add=_add, _each=_each, print=say, input=no_input)
+              _call=_call, _check=_check, _has=_has, _cut=_cut, _add=_add, _each=_each, print=say, input=typed_line, open=open_typed)
     ns['__name__'] = '__main__'
     return ns
 
 def say(*args, sep=' ', end='\n', file=None, flush=False):
-    if len(run.logs) < 200:
-        run.logs.append([{'k': 'p', 't': 'text', 'v': sep.join(map(str, args))[:500]}])
+    put((sep if sep is not None else ' ').join(map(str, args)) + ('\n' if end is None else end))
 
-def no_input(*_):
-    raise RuntimeError("input() can't be used here. Put the value in your code instead.")
+# Printed text, kept line by line. A line stays open until it ends.
+def put(text):
+    r = run
+    for piece in text.splitlines(True):
+        body = piece.rstrip('\n')
+        if r.open: r.logs[-1][0]['v'] = (r.logs[-1][0]['v'] + body)[:500]
+        elif len(r.logs) < 200: r.logs.append([{'k': 'p', 't': 'text', 'v': body[:500]}])
+        r.open = not piece.endswith('\n') and len(r.logs) < 200
+
+def typed_line(prompt='', /):
+    row = run.typed.readline()
+    if not row: raise EOFError('EOF when reading a line')
+    return row.rstrip('\n')
+
+def open_typed(name=0, *_, **__):
+    if name in (0, '/dev/stdin'): return run.typed
+    raise RuntimeError("DOSA has no files. Only typed input can be read, with input() or sys.stdin.")
 
 def snapshot(root):
     budget, path = [500], set()
@@ -251,9 +308,10 @@ def measure(base, answer=None):
             todo.extend(vars(v).values())
     r.space = max(r.space, total)
 
-def execute(code, call, limit, ms, record, n=None):
+def execute(code, call, limit, ms, record, n=None, typed=''):
     global run
     run = r = Run(limit, ms, record)
+    r.typed = Typed(typed)
     source = ast.parse(code)
     quiet = {d.lineno for d in ast.walk(source) if isinstance(d, (ast.FunctionDef, ast.ClassDef, ast.Import, ast.ImportFrom))}
     program = compile(ast.fix_missing_locations(Rewrite().visit(source)), YOU, 'exec')
@@ -300,7 +358,9 @@ def execute(code, call, limit, ms, record, n=None):
     kind = 'done'
     old = sys.getrecursionlimit()
     sys.setrecursionlimit(1300)
+    pipes = sys.stdin, sys.stdout
     try:
+        sys.stdin, sys.stdout = r.typed, Shown()
         sys.settrace(tracer)
         exec(program, ns)
         if call:
@@ -309,12 +369,16 @@ def execute(code, call, limit, ms, record, n=None):
             if isinstance(value, types.GeneratorType): value = list(value)
             if not record: measure(base, value)
     except Halt: kind = 'halt'
+    except Asks: pass
+    except SystemExit: pass
     except RecursionError: kind = 'recursion'
     except BaseException as e:
         kind, error = 'error', e
     finally:
         sys.settrace(None)
+        sys.stdin, sys.stdout = pipes
         sys.setrecursionlimit(old)
+    if r.typed.asked and r.typed.blank: kind, error = 'asks', None
     if r.halted: kind = 'halt'
     return r, kind, value, error
 
@@ -353,8 +417,19 @@ def explain(code, t):
         if isinstance(n, (ast.Name, ast.Attribute, ast.Subscript)): return f'{c(n)} is not empty, zero or false'
         return f'{c(n)} is true'
     def method(n): return n.func.attr if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) else None
+    def reads(v):
+        if not isinstance(v, ast.Call): return None
+        f = v.func.id if isinstance(v.func, ast.Name) else None
+        if f == 'input' or c(v.func) == '⟦sys.stdin.readline⟧': return 'the next typed line'
+        if c(v.func) in ('⟦sys.stdin.read⟧', '⟦sys.stdin.readlines⟧', '⟦stdin.read⟧'): return 'everything that was typed'
+        if method(v) in ('strip', 'rstrip', 'split', 'splitlines') and reads(v.func.value): return reads(v.func.value) + (', cut into pieces' if 'split' in method(v) and 'cut' not in reads(v.func.value) else '')
+        if f in ('int', 'float') and len(v.args) == 1 and reads(v.args[0]): return reads(v.args[0]) + ' as a number'
+        if f in ('list', 'tuple') and len(v.args) == 1 and reads(v.args[0]): return reads(v.args[0])
+        if f == 'map' and len(v.args) == 2 and reads(v.args[1]): return reads(v.args[1]).split(',')[0] + (' as numbers' if c(v.args[0]) in ('⟦int⟧', '⟦float⟧') else '')
     def store(target, v, first):
         name = c(target)
+        if reads(v) and not isinstance(target, (ast.Subscript, ast.Attribute)):
+            return f'Read {reads(v)} and call it {name}.' if not isinstance(target, ast.Tuple) else f'Read {reads(v)}, and call them {both([c(x) for x in target.elts])}.'
         inside = isinstance(target, (ast.Subscript, ast.Attribute))
         if isinstance(v, ast.Call) and isinstance(v.func, ast.Name) and not v.args and v.func.id == 'set': return f'Make an empty set called {name}. A set keeps each value only once.'
         if not inside and ((isinstance(v, ast.Dict) and not v.keys) or (isinstance(v, ast.Call) and isinstance(v.func, ast.Name) and v.func.id == 'dict' and not v.args and not v.keywords)): return f'Make an empty map called {name}. A map remembers a value for each key.'
@@ -371,6 +446,7 @@ def explain(code, t):
         return f'Work out {c(v)} and call it {name}.'
     def express(n):
         if isinstance(n, ast.Call):
+            if reads(n): return f"Read {reads(n)} and don't keep it."
             args, name = [c(a) for a in n.args], method(n)
             on = c(n.func.value) if name else ''
             if isinstance(n.func, ast.Name) and n.func.id == 'print': return f"Print {both(args) or 'an empty line'}."
@@ -501,13 +577,13 @@ def analyze(code):
         if isinstance(x, ast.Subscript) and isinstance(x.value, ast.Name) and isinstance(x.slice, ast.Name): pointers.setdefault(x.value.id, []).append(x.slice.id)
     return json.dumps({'lines': explain(code, t), 'functions': functions, 'callsOwn': any(calls(d) & (names | {'Solution'}) for d in loose), 'literals': literals, 'pointers': {k: sorted(set(v)) for k, v in pointers.items()}})
 
-def cook(code, call, expect):
+def cook(code, call, expect, typed=''):
     try:
         for text in (call, expect):
             if text: compile(text, '<call>', 'eval')
     except SyntaxError as e: return json.dumps({'kind': 'syntax', 'field': True, 'message': e.msg})
-    r, kind, value, error = execute(code, call, 200000, 1500, True)
-    out = {'kind': kind, 'steps': r.steps, 'hits': r.hits, 'recorded': r.recorded, 'ops': r.ops, 'line': r.line, 'logs': r.logs}
+    r, kind, value, error = execute(code, call, 200000, 1500, True, typed=typed)
+    out = {'kind': kind, 'steps': r.steps, 'hits': r.hits, 'recorded': r.recorded, 'ops': r.ops, 'line': r.line, 'logs': r.logs, 'typed': r.typed.report()}
     if error is not None:
         lines, tb = [], error.__traceback__
         while tb:
@@ -526,6 +602,6 @@ def cook(code, call, expect):
             out['same'] = equal(kept, want[2])
     return json.dumps(out)
 
-def probe(code, call, n, limit, ms):
-    r, kind, _, error = execute(code, call, limit, ms, False, n)
+def probe(code, call, n, limit, ms, typed=''):
+    r, kind, _, error = execute(code, call, limit, ms, False, n, typed)
     return json.dumps({'kind': kind, 'ops': r.ops, 'space': r.space, 'message': str(error) if error else ''})

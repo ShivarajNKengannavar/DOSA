@@ -1,0 +1,21 @@
+F3 S5 D 
+Don flaps13 Don dive55 235
+Don dive5
+~D ~S ~F 
+F3 S5 D Dot dive5 ~D ~S ~F 
+F3 S5 D Uma dive5
+~D ~S ~F 
+[1][2][3]
+[1]1[2]2[3]3
+A::f1 B::g2 12713
+150
+5051
+N9 L R B 9right
+right
+~B ~R ~L ~N 
+N1 L 1
+~L ~N 
+E:oops
+two
+3332
+21

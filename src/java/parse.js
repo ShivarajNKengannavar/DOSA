@@ -509,8 +509,29 @@ export function parser (code, { friendly = false } = {}) {
 
   function tryStatement () {
     const from = next()
-    if (is('(')) fail('DOSA can’t run try (...) with resources yet')
-    const body = block()
+    // try (Scanner in = ...) { } closes what it opened, whatever happens inside.
+    const opened = []
+    if (eat('(')) {
+      while (!is(')')) {
+        const at = peek()
+        if (peek(1).v === ')' || peek(1).v === ';') { opened.push({ at, name: id().v }) } else {
+          modifiers()
+          const typ = type()
+          const name = id()
+          want('=')
+          const init = expression()
+          opened.push({ at, name: name.v, made: node('VariableDeclaration', at, { kind: 'let', declarations: [node('VariableDeclarator', name, { id: ident(name), init, typ })] }) })
+        }
+        if (!eat(';')) break
+      }
+      want(')')
+    }
+    let body = block()
+    for (const { at, name, made } of opened.reverse()) {
+      const close = node('ExpressionStatement', at, { expression: node('CallExpression', at, { callee: node('MemberExpression', at, { object: ident({ ...at, v: name }), property: ident({ ...at, v: 'close' }), computed: false }), arguments: [] }) })
+      const safe = node('TryStatement', at, { block: body, handlers: [], finalizer: node('BlockStatement', at, { body: [close] }), closes: name })
+      body = node('BlockStatement', at, { body: [...(made ? [made] : []), safe] })
+    }
     const handlers = []
     while (is('catch')) {
       const at = next()
@@ -523,6 +544,7 @@ export function parser (code, { friendly = false } = {}) {
       handlers.push(node('CatchClause', at, { types, param, body: block() }))
     }
     const finalizer = eat('finally') ? block() : null
+    if (opened.length && !handlers.length && !finalizer) return body
     if (!handlers.length && !finalizer) fail("'try' without 'catch' or 'finally'", from)
     return node('TryStatement', from, { block: body, handlers, handler: handlers[0], finalizer })
   }

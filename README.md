@@ -27,19 +27,21 @@ Open `play.html`, or press **Start cooking** after the intro.
 - Results update as you type. A golden dosa works; a burnt one is wrong, stuck or slow.
 - Step back and forth through the real run: variables, arrays, grids, linked lists, trees and calls.
 - **Bigger inputs** measures growth. Type a call that uses `n`, such as `sort(shuffled(n))`. The input makers are `ordered`, `descending`, `shuffled`, `word`, `words`, `same`, `brackets`, `square`, `pairs`, `graph`, `linked` and `tree`.
+- Code that reads typed input works too: `cin`, `getline` and `scanf`, `Scanner` and `BufferedReader`, `input()` and `sys.stdin`, `prompt()` and `readFileSync(0)`. A box for it appears when your code reads something. Leave it empty and DOSA tries common layouts until one fits.
+- A whole program is checked by what it prints.
 - Work saves in the browser. **Save file** keeps a permanent copy. Nothing is uploaded.
 
 What to know:
 
 - Big O here is estimated from real runs up to n = 1,024. It is a strong hint, not a proof.
 - An input picked for you may not be your code's worst case. Try others in **Bigger inputs**.
-- Python is real CPython 3.14 inside the page. The first use loads about 8.5 MB from `dist/python.js`, and it works offline. `input()` and extra packages such as NumPy don't work.
+- Python is real CPython 3.14 inside the page. The first use loads about 8.5 MB from `dist/python.js`, and it works offline. Files and extra packages such as NumPy don't work.
 - Java runs in DOSA's own Java, written for this page, so nothing is downloaded or sent anywhere. It checks names and types like the real compiler. Its printed output is tested against JDK 25 on the programs in `test/java`.
-- Java limits: no typed input (`Scanner`), threads, files, `BigInteger`, `ListIterator`, `try (...)` with resources, or matching on types inside `switch`. `==` on two Strings compares the text, and DOSA warns you on that line, because real Java compares objects.
+- Java limits: no threads, files, `BigInteger`, `ListIterator`, or matching on types inside `switch`. `==` on two Strings compares the text, and DOSA warns you on that line, because real Java compares objects.
 - C++ also runs in DOSA's own runner, with nothing to download. Its printed output is tested against clang++ on the programs in `test/cpp`. Where real C++ would quietly read bad memory, such as past the end of a vector, through a deleted pointer or from a variable that was never set, DOSA stops and says so.
-- C++ limits: no typed input (`cin`), `goto`, `optional`, threads, files, templates with `...`, special cases of templates, or more than one parent class. `unordered_map` and `unordered_set` promise no order; DOSA walks them in the order items arrived, so a real compiler may print them differently.
+- C++ limits: no `goto`, threads, files, templates with `...`, or special cases of templates. `unordered_map` and `unordered_set` promise no order. DOSA walks them in the order GCC does, tested against GCC 14.2. Clang on a Mac prints them differently.
 - `ListNode` and `TreeNode` are ready to use in Java and C++. The boxes accept simple input such as `[3, 8]`, `linked([1, 2])` and `tree(7)`.
-- Space counts what your code adds, not the input it was given.
+- Space counts what your code adds, not the input it was given. Typed values start to count once your code stores them, such as in a list.
 - Common built-ins such as `includes`, `slice`, `sort` and spread are charged for the values they go through. Others, such as joining strings with `+` in JavaScript, are not.
 - The first 2,000 steps can be replayed. Code is stopped after 200,000.
 - Async code is not supported yet.

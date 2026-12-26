@@ -88,7 +88,7 @@ export const cppTool = {
   analyze (code) {
     try { return describe(code) } catch (e) { return { syntax: true, line: e.loc?.line, message: e.message } }
   },
-  cook (code, call, expect) {
+  cook (code, call, expect, typed) {
     const program = prepare(code)
     let run
     let want
@@ -96,9 +96,9 @@ export const cppTool = {
       run = call ? program.expression(call) : { js: program.mainJs, t: null }
       if (expect) want = program.expression(expect, { want: quietly(run.t) ? undefined : run.t })
     } catch (e) { return { kind: 'syntax', field: true, message: e.message } }
-    const r = execute(program, run.js, { record: true, limit: 200000, ms: 1500 })
+    const r = execute(program, run.js, { record: true, limit: 200000, ms: 1500, typed })
     const kind = kindOf(r)
-    const out = { kind, steps: r.steps, hits: r.hits, recorded: r.recorded, ops: r.ops, logs: r.logs, line: r.recorded ? r.line : null }
+    const out = { kind, steps: r.steps, hits: r.hits, recorded: r.recorded, ops: r.ops, logs: r.logs, typed: r.typed, line: r.recorded ? r.line : null }
     if (kind === 'error') return { ...out, message: $said(r.error) }
     if (kind !== 'done') return out
     out.got = !call || quietly(run.t) ? null : r.snapshot(r.value)
@@ -107,10 +107,10 @@ export const cppTool = {
     if (answer.error) return { kind: 'syntax', field: true, message: $said(answer.error) }
     return { ...out, want: answer.snapshot(answer.value), same: alike(r.value, answer.value) }
   },
-  probe (code, call, n) {
+  probe (code, call, n, typed) {
     const program = prepare(code, HELPED.test(code))
     const run = call ? `((n) => (${program.expression(call, { n: true }).js}))(${n})` : program.mainJs
-    const r = execute(program, run, { limit: 2500000, ms: 500 })
+    const r = execute(program, run, { limit: 2500000, ms: 500, typed })
     return { kind: kindOf(r), ops: r.ops, space: r.space, message: r.error && $said(r.error) }
   }
 }

@@ -1,0 +1,9 @@
+3
+[ rest of it][line two]
+12345678901 2.5 TRUEword
+fail0100
+abc
+12147483647
+< >t0
+last|one|611
+310x31

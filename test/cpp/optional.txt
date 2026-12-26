@@ -1,0 +1,26 @@
+at 1
+none
+2
+y0
+-7
+bad: bad_optional_access
+Ravi hi Ravi 25
+2625
+0
+empty
+text4
+10
+again
+-15-1
+10110
+7
+3.5
+910
+150c
+-4-
+a1b0
+3
+6
+57
+3
+10

@@ -70,3 +70,10 @@ test('c++ explanations fit c++', async () => {
     'Sort ⟦a⟧ in place, smallest first.'
   ])
 })
+
+test('several parents: unclear names and doubled parents are explained', async () => {
+  const says = async code => (await taste('cpp', { code })).run.message
+  assert.match(await says('struct A { int x; }; struct B { int x; }; struct C : A, B {}; int main() { C c; c.x = 1; }'), /'x' found in multiple base classes/)
+  assert.match(await says('struct N { int id; }; struct L : N {}; struct R : N {}; struct B : L, R {}; int main() { B b; }'), /two copies of 'N'.*virtual public N/s)
+  assert.match(await says('int main() { optional<int> x; cout << *x; }'), /this optional is empty/)
+})

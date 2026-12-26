@@ -1,0 +1,35 @@
+3[ rest of it]
+[line two]
+12345678901 2.5 true word
+false true false
+IME null
+abc
+big For input string: "99999999999"
+99999999999
+( tail)
+true()
+last one
+6 truefalse
+java.util.NoSuchElementException
+java.util.NoSuchElementException: No line found
+4five6false
+null
+3
+<a><b><c d>
+null
+before
+12.0
+3-x
+c
+w1
+Azy
+open ret
+close ret
+fin
+5
+open a
+open b
+ab
+close b
+close a
+boom

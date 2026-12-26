@@ -5,7 +5,7 @@ let charge = () => {}
 let print = () => {}
 let nextHash = 1
 let seed = 7n
-export function begin (hooks) { ({ charge, print } = hooks); nextHash = 1; seed = 7n; hashes = new WeakMap() }
+export function begin (hooks) { ({ charge, print } = hooks); $typed.on = new Keys(hooks.typed); nextHash = 1; seed = 7n; hashes = new WeakMap() }
 let hashes = new WeakMap()
 
 // ---- values that need to remember their type once they leave a typed variable
@@ -745,8 +745,104 @@ export const $out = {
   print: v => out($str(v)),
   printChar: c => out(String.fromCharCode(c)),
   printDouble: d => out($num(d)),
+  flush () {},
+  close () {},
   printf: (s, a) => { const parts = format(s, a).split('\n'); parts.forEach((p, i) => i < parts.length - 1 ? line(p) : out(p)) }
 }
+
+// ---- typed input
+export class Base {
+  equals (o) { return this === o }
+  hashCode () { return idHash(this) }
+  toString () { return `${this.constructor.$path || this.constructor.name}@${($hash(this) >>> 0).toString(16)}` }
+}
+// Reads from what the user types, or from a text given to a Scanner.
+class Keys {
+  constructor (typed) { this.typed = typed; this.live = typeof typed !== 'string' }
+  get text () { return this.live ? this.typed.text : this.typed }
+  get at () { return this.live ? this.typed.at : this.here || 0 }
+  set at (i) { if (this.live) this.typed.at = i; else this.here = i }
+  wait () { if (this.live) this.typed.ask() }
+  over () { if (this.live) this.typed.missed++ }
+  // The next word, without taking it.
+  word () { this.wait(); const m = /\s*(\S+)/y; m.lastIndex = this.at; const hit = m.exec(this.text); if (!hit) { this.over(); return null } return { s: hit[1], end: m.lastIndex } }
+  line () { this.wait(); if (this.at >= this.text.length) { this.over(); return null } let end = this.text.indexOf('\n', this.at); if (end < 0) end = this.text.length; const s = this.text.slice(this.at, end); this.at = end + 1; charge(1); return s }
+  read () { this.wait(); if (this.at >= this.text.length) { this.over(); return -1 } return this.text.charCodeAt(this.at++) }
+}
+// Things that only pass values along are drawn as one small label.
+class Label extends Base { $view () { return { p: this.label } } $parts () { return [0, []] } close () {} }
+class InputStream extends Label { get label () { return 'typed input' } read () { return this.on.read() } }
+export const $typed = new InputStream()
+class Reader extends Label {
+  get label () { return 'reader' }
+  $i (from) { this.on = $nn(from).on; return this }
+  read () { return this.on.read() }
+  readLine () { return this.on.line() }
+  ready () { this.on.wait(); return this.on.at < this.on.text.length }
+  lines () { const a = []; for (let s; (s = this.on.line()) !== null;) a.push(s); return new Stream(a) }
+}
+class Scanner extends Label {
+  get label () { return 'scanner' }
+  $i (from) { this.on = $nn(from).on; return this }
+  $i_over (from) { return this.$i(from) }
+  $i_text (s) { this.on = new Keys($nn(s)); return this }
+  $open () { if (this.shut) fail('IllegalStateException', 'Scanner closed') }
+  close () { this.shut = true }
+  $take (test, make) {
+    this.$open()
+    const w = this.on.word()
+    if (!w) { this.on.at = this.on.text.length; fail('NoSuchElementException') }
+    if (!test.test(w.s)) fail('InputMismatchException')
+    const v = make(w.s)
+    if (v === undefined) fail('InputMismatchException', `For input string: "${w.s}"`)
+    this.on.at = w.end
+    charge(1)
+    return v
+  }
+  $peek (test, make) { this.$open(); const w = this.on.word(); return !!w && test.test(w.s) && make(w.s) !== undefined }
+  next () { return this.$take(/./, s => { charge(s.length); return s }) }
+  nextInt () { return this.$take(WHOLE, asInt) }
+  nextLong () { return this.$take(WHOLE, asLong) }
+  nextDouble () { return this.$take(REAL, Number) }
+  nextBoolean () { return this.$take(/^(true|false)$/i, s => s.toLowerCase() === 'true') }
+  nextLine () { this.$open(); const s = this.on.line(); return s === null ? fail('NoSuchElementException', 'No line found') : s }
+  hasNext () { this.$open(); return !!this.on.word() }
+  hasNextInt () { return this.$peek(WHOLE, asInt) }
+  hasNextLong () { return this.$peek(WHOLE, asLong) }
+  hasNextDouble () { return this.$peek(REAL, Number) }
+  hasNextLine () { this.$open(); this.on.wait(); const more = this.on.at < this.on.text.length; if (!more) this.on.over(); return more }
+}
+const WHOLE = /^[-+]?\d+$/
+const REAL = /^[-+]?(\d+\.?\d*|\.\d+)$/
+const asInt = s => Number(s) === (Number(s) | 0) ? Number(s) | 0 : undefined
+const asLong = s => BigInt.asIntN(64, BigInt(s.replace('+', ''))) === BigInt(s.replace('+', '')) ? BigInt(s.replace('+', '')) : undefined
+class StringTokenizer extends Base {
+  $i (s, by = ' \t\n\r\f') { this.s = $nn(s); this.by = by; this.at = 0; return this }
+  $skip () { while (this.at < this.s.length && this.by.includes(this.s[this.at])) this.at++ }
+  hasMoreTokens () { this.$skip(); return this.at < this.s.length }
+  nextToken (by) { if (by !== undefined) this.by = by; this.$skip(); if (this.at >= this.s.length) fail('NoSuchElementException'); const from = this.at; while (this.at < this.s.length && !this.by.includes(this.s[this.at])) this.at++; charge(this.at - from); return this.s.slice(from, this.at) }
+  countTokens () { const keep = this.at; let c = 0; for (; this.hasMoreTokens(); c++) this.nextToken(); this.at = keep; return c }
+  $view () { return { p: `words left: ${JSON.stringify(this.s.slice(this.at, this.at + 40))}` } }
+  $parts () { return [this.s.length, []] }
+}
+// Writers keep their text until flush or close, just like the real ones.
+class Writer extends Label {
+  constructor () { super(); this.kept = [] }
+  get label () { return this.kept.length ? 'writer holding text' : 'writer' }
+  $i () { return this }
+  write (s) { this.kept.push(() => out($nn(s))) }
+  writeChar (c) { this.write(String.fromCharCode(c)) }
+  append (s) { this.write($str(s)); return this }
+  newLine () { this.kept.push(() => line('')) }
+  flush () { for (const f of this.kept.splice(0)) f() }
+  close () { this.flush() }
+}
+class PrintWriter extends Writer {
+  $i_auto (_, auto) { this.auto = auto; return this }
+  $i_over () { return this }
+  $i_overAuto (_, auto) { return this.$i_auto(_, auto) }
+}
+for (const m of Object.keys($out)) if (!['flush', 'close'].includes(m)) PrintWriter.prototype[m] = function (...a) { this.kept.push(() => $out[m](...a)); if (this.auto && /ln|printf/.test(m)) this.flush() }
 
 // ---- streams and optionals
 export class Optional {
@@ -1006,11 +1102,6 @@ export function $is (v, name, type) {
 }
 export const $cast = (v, name, type) => v === null || $is(v, name, type) ? v : badCast(v, name)
 
-export class Base {
-  equals (o) { return this === o }
-  hashCode () { return idHash(this) }
-  toString () { return `${this.constructor.$path || this.constructor.name}@${($hash(this) >>> 0).toString(16)}` }
-}
 export class Record extends Base {
   equals (o) { return o !== null && typeof o === 'object' && o.constructor === this.constructor && this.$keys().every(([k, t]) => $eq($box(t, this[k]), $box(t, o[k]))) }
   hashCode () { return this.$keys().reduce((h, [k, t]) => (M.imul(h, 31) + $hash($box(t, this[k]))) | 0, 0) }
@@ -1030,7 +1121,7 @@ export const $enumOf = (all, name, type) => all.find(x => x.$n === name) || fail
 class ObjectClass extends Base { $i () { return this } $view () { return { p: 'object' } } }
 Object.defineProperty(ObjectClass, 'name', { value: 'Object' })
 const Text = { $i_blank: () => '', $i_chars: a => $S.ofChars(a), $i_part: (a, i, n) => { charge(n); return $chars(a.slice(i, i + n)) }, $i_copy: s => s, $i_text: s => $str(s) }
-export const classes = { Object: ObjectClass, ArrayList, LinkedList, Vector, Stack, ArrayDeque, PriorityQueue, HashSet, LinkedHashSet, TreeSet, HashMap, Hashtable, ConcurrentHashMap, IdentityHashMap, LinkedHashMap, TreeMap, StringBuilder, StringBuffer, Random, ...errors }
+export const classes = { Object: ObjectClass, ArrayList, LinkedList, Vector, Stack, ArrayDeque, PriorityQueue, HashSet, LinkedHashSet, TreeSet, HashMap, Hashtable, ConcurrentHashMap, IdentityHashMap, LinkedHashMap, TreeMap, StringBuilder, StringBuffer, Random, Scanner, InputStreamReader: Reader, BufferedReader: Reader, StringTokenizer, PrintWriter, OutputStreamWriter: Writer, BufferedWriter: Writer, ...errors }
 export const $new = name => name === 'String' ? Text : new classes[name]()
 
 // What the drawings show for a Java value, and what the memory count should follow.

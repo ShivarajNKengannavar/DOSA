@@ -4,7 +4,7 @@ export function pythonTool (pyodide, source) {
   const ask = f => (...args) => JSON.parse(f(...args))
   return {
     analyze: ask(dosa.analyze),
-    cook: ask(dosa.cook),
-    probe: (code, call, n) => JSON.parse(dosa.probe(code, call, n, 400000, 500))
+    cook: (code, call, expect, typed = '') => JSON.parse(dosa.cook(code, call, expect, typed)),
+    probe: (code, call, n, typed = '') => JSON.parse(dosa.probe(code, call, n, 400000, 500, typed))
   }
 }

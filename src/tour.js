@@ -2,7 +2,7 @@ import { h } from './view.js'
 
 const STOPS = [
   ['.code', 'Your code goes here', 'Type or paste anything. DOSA runs it again each time you pause, so there is no Run button. The switch at the top picks JavaScript, Python, Java or C++.'],
-  ['.fields', 'What DOSA runs', '“Run this” is the line that starts your code. Leave it empty and DOSA picks an input for you. In “It should give” you can write the right answer, and DOSA checks it.'],
+  ['.fields', 'What DOSA runs', '“Run this” is the line that starts your code. Leave it empty and DOSA picks an input for you. In “It should give” you can write the right answer, and DOSA checks it. If your code reads typed input, one more box appears for it.'],
   ['#status', 'Did it work?', 'This says whether your code worked, gave a wrong answer, broke, or never finished. The dosa agrees: golden is good, burnt means wrong or slow.'],
   ['#costs', 'What it costs', 'Time is how much work your code does. Space is how much it has to remember. Both describe what happens as the input gets bigger.'],
   ['#ch-steps', 'Watch it run', 'This replays your code one line at a time and shows every variable. The same line lights up in your code.'],

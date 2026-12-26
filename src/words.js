@@ -39,6 +39,7 @@ const ERRORS = [
   [/Index (-?\d+) out of bounds for length (\d+)/, m => m[2] === '0' ? `The code asked for position ${m[1]}, but there is nothing in it.` : `The code asked for position ${m[1]}, but there are only ${m[2]} places, numbered 0 to ${m[2] - 1}.`],
   [/^ConcurrentModification/, () => 'The code added or removed items while looping over the same collection. Change a copy, or do it after the loop.'],
   [/^(EmptyStack|NoSuchElement)/, () => 'The code tried to take an item from something empty. Check that it isn’t empty first.'],
+  [/invalid literal for int|could not convert string to float/, () => 'The code tried to turn text into a number, but the text isn’t a number.'],
   [/^NumberFormat/, () => 'The code tried to turn text into a number, but the text isn’t a number.'],
   [/^ClassCast/, () => 'The code treated a value as a type it isn’t.'],
   [/^UnsupportedOperation/, () => 'This collection can’t be changed. ⟦List.of⟧ and ⟦Arrays.asList⟧ make lists of a fixed size. Copy it into a ⟦new ArrayList<>(...)⟧ first.'],
@@ -67,7 +68,9 @@ const ERRORS = [
   [/unsupported operand|can only concatenate|must be str, not/, () => 'Two values of different kinds were mixed, such as text and a number.'],
   [/positional argument/, () => 'A function was called with too many or too few inputs.']
 ]
-export function plain (message = '') {
+export function plain (message = '', typed) {
+  if (typed?.missed && /^(EOFError|NoSuchElement|NullPointer|TypeError)|because .* is null/.test(message)) return 'The code asked for more than was typed. Add more in “What the user types”, or read less.'
+  if (typed?.asked && /^InputMismatch/.test(message)) return 'The code expected a number, but something else was typed.'
   for (const [test, text] of ERRORS) { const m = test.exec(message); if (m) return text(m) }
   return 'This line could not run. The message above comes straight from the language.'
 }

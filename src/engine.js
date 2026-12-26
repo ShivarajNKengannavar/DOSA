@@ -1,5 +1,6 @@
 import { explain } from './explain.js'
 import { instrument, analyze, checkExpression } from './instrument.js'
+import { Asks, Typed } from './typed.js'
 
 const TRACE = 2000
 const LIMIT = 200000
@@ -147,7 +148,22 @@ function same (a, b, depth = 0) {
   return keys.length === Object.keys(b).length && keys.every(k => k in b && same(a[k], b[k], depth + 1))
 }
 
-export function execute (program, call, { record, limit, ms = Infinity }) {
+// Typed input in JavaScript, the ways a browser, Node and contest sites offer it.
+function reading (typed) {
+  const prompt = () => typed.line()
+  const fs = { readFileSync: from => { if (![0, '/dev/stdin'].includes(from)) throw new Error('DOSA has no files. Only typed input can be read, with readFileSync(0)'); typed.ask(); const rest = typed.text.slice(typed.at); typed.at = typed.text.length; return rest } }
+  return {
+    prompt,
+    require: name => {
+      if (/^(node:)?fs$/.test(name)) return fs
+      if (name === 'prompt-sync') return () => prompt
+      throw new Error(`DOSA can’t load “${name}”. To read typed input, use prompt() or require('fs').readFileSync(0, 'utf8')`)
+    }
+  }
+}
+
+export function execute (program, call, { record, limit, ms = Infinity, typed: text = '' }) {
+  const typed = new Typed(text)
   inputs = new Set()
   const steps = []
   const hits = {}
@@ -245,9 +261,9 @@ export function execute (program, call, { record, limit, ms = Infinity }) {
     __sp: v => { charge(sizeOf(v)); return v },
     console: Object.fromEntries(['log', 'info', 'warn', 'error', 'table'].map(k => [k, (...a) => { if (logs.length < 200) logs[logs.length] = quietly(() => a.map(x => snapshot(x))) }])),
     ...helpers,
-    ...program.lib
+    ...(program.lib || reading(typed))
   }
-  program.begin?.({ charge, print: line => { if (logs.length < 200) logs[logs.length] = line.map(x => ({ k: 'p', t: 'text', v: x.text })) } })
+  program.begin?.({ charge, typed, print: line => { if (logs.length < 200) logs[logs.length] = line.map(x => ({ k: 'p', t: 'text', v: x.text })) } })
   const keys = Object.keys(lib)
   let value
   let error = null
@@ -265,12 +281,13 @@ export function execute (program, call, { record, limit, ms = Infinity }) {
     quiet = true
     restore()
   }
+  if (typed.blank && typed.asked) error = new Asks()
   if (halted) error = new Halt()
-  return { steps, hits, logs, ops, recorded, space, line, value, error, snapshot }
+  return { steps, hits, logs, ops, recorded, space, line, value, error, snapshot, typed: typed.report() }
 }
 
 const clean = e => e.message.replace(/ \(\d+:\d+\)$/, '')
-export const kindOf = r => r.error instanceof Halt ? 'halt' : r.error instanceof RangeError && /stack/i.test(r.error.message) ? 'recursion' : r.error ? 'error' : 'done'
+export const kindOf = r => r.error instanceof Asks ? 'asks' : r.error instanceof Halt ? 'halt' : r.error instanceof RangeError && /stack/i.test(r.error.message) ? 'recursion' : r.error ? 'error' : 'done'
 const cache = { code: null, program: null }
 function prepare (code) {
   if (cache.code !== code) Object.assign(cache, { code, program: instrument(code) })
@@ -281,14 +298,14 @@ export const jsTool = {
   analyze (code) {
     try { return { ...analyze(code), pointers: prepare(code).pointers, lines: explain(code) } } catch (e) { return { syntax: true, line: e.loc?.line, message: clean(e) } }
   },
-  cook (code, call, expect) {
+  cook (code, call, expect, typed) {
     try {
       if (call) call = checkExpression(call)
       if (expect) expect = checkExpression(expect)
     } catch (e) { return { kind: 'syntax', field: true, message: clean(e) } }
-    const r = execute(prepare(code), call, { record: true, limit: LIMIT, ms: 1500 })
+    const r = execute(prepare(code), call, { record: true, limit: LIMIT, ms: 1500, typed })
     const kind = kindOf(r)
-    const out = { kind, steps: r.steps, hits: r.hits, recorded: r.recorded, ops: r.ops, logs: r.logs, line: r.recorded ? r.line : null }
+    const out = { kind, steps: r.steps, hits: r.hits, recorded: r.recorded, ops: r.ops, logs: r.logs, typed: r.typed, line: r.recorded ? r.line : null }
     if (kind === 'error') return { ...out, message: r.error?.message ?? String(r.error) }
     if (kind !== 'done') return out
     out.got = r.snapshot(r.value)
@@ -297,8 +314,8 @@ export const jsTool = {
     if (want.error) return { kind: 'syntax', field: true, message: clean(want.error) }
     return { ...out, want: want.snapshot(want.value), same: same(r.value, want.value) }
   },
-  probe (code, call, n) {
-    const r = execute(prepare(code), call && `((n) => (${checkExpression(call)}))(${n})`, { limit: 2500000, ms: 500 })
+  probe (code, call, n, typed) {
+    const r = execute(prepare(code), call && `((n) => (${checkExpression(call)}))(${n})`, { limit: 2500000, ms: 500, typed })
     return { kind: kindOf(r), ops: r.ops, space: r.space, message: r.error?.message }
   }
 }

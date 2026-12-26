@@ -40,6 +40,7 @@ export function explain (code, tree = parse(code, { ecmaVersion: 'latest', locat
     if (own) return own
     if (n.type === 'BinaryExpression' && java && n.right.value === null && n.right.type === 'Literal') return `${c(n.left)} is ${n.operator === '!=' ? 'not ' : ''}⟦null⟧`
     if (n.type === 'BinaryExpression' && COMPARE[n.operator]) return `${c(n.left)} ${COMPARE[n.operator]} ${c(n.right)}`
+    if (java && /^hasNext/.test(method(n)) && taps.includes(n.callee.object?.name)) return `there is ${{ hasNextInt: 'another whole number', hasNextLine: 'another line' }[method(n)] || 'something more'} to read`
     if (java && method(n) === 'isEmpty') return `${c(n.callee.object)} is empty`
     if (java && method(n) === 'equals' && n.arguments[0]) return `${c(n.callee.object)} equals ${c(n.arguments[0])}`
     if (HAS.includes(method(n)) && n.arguments[0]) return `${c(n.callee.object)} contains ${c(n.arguments[0])}`
@@ -60,8 +61,28 @@ export function explain (code, tree = parse(code, { ecmaVersion: 'latest', locat
 
   const defined = (name, f) => `Set up a function called ⟦${name}⟧${f.params.length ? ` that takes ${and(f.params.map(c))}` : ''}. Nothing in it runs until it is called.`
 
+  // Reading what the user types, in Java and JavaScript.
+  const READS = { nextInt: 'whole number', nextLong: 'whole number', nextDouble: 'number', nextBoolean: 'true or false', nextLine: 'line', readLine: 'line', read: 'letter' }
+  const taps = java ? [...code.matchAll(/\b(?:Scanner|BufferedReader)\s+(\w+)/g)].map(m => m[1]) : []
+  function reads (v) {
+    if (!v) return null
+    if (java) {
+      if (v.type === 'CallExpression' && taps.includes(v.callee.object?.name) && !v.arguments.length && (READS[method(v)] || method(v) === 'next')) return `the next typed ${READS[method(v)] || 'word'}`
+      const inner = v.type === 'CallExpression' && v.arguments.length === 1 && /^parse(Int|Long|Double)$/.test(method(v)) && (method(v.arguments[0]) === 'trim' ? v.arguments[0].callee.object : v.arguments[0])
+      return inner && reads(inner) ? `${reads(inner)} as a number` : null
+    }
+    if (cpp) return null
+    if (v.type === 'CallExpression' && v.callee.name === 'prompt') return 'the next typed line'
+    if (v.type === 'CallExpression' && /^(Number|parseInt|parseFloat)$/.test(v.callee.name) && reads(v.arguments[0])) return `${reads(v.arguments[0])} as a number`
+    if (v.type === 'UnaryExpression' && v.operator === '+' && reads(v.argument)) return `${reads(v.argument)} as a number`
+    return method(v) === 'readFileSync' ? 'everything that was typed' : null
+  }
+
   function store (target, v, start) {
     const name = c(target)
+    if (reads(v)) return `Read ${reads(v)}${target.type === 'MemberExpression' ? ` into ${name}` : ` and call it ${name}`}.`
+    if (java && v?.type === 'NewExpression' && /^(Scanner|BufferedReader)$/.test(v.callee.name) && /System\.in/.test(c(v))) return `Get ready to read what the user types, using ${name}.`
+    if (java && v?.type === 'NewExpression' && v.callee.name === 'StringTokenizer') return `Cut ${c(v.arguments[0])} into words, handed out one at a time by ${name}.`
     if (!v) return `Make a variable called ${name}, with nothing in it yet.`
     if (isFunction(v)) return defined(name.slice(1, -1), v) + (v.body.type === 'BlockStatement' ? '' : ` It gives back ${c(v.body)}.`)
     if (v.type === 'NewExpression' && !v.arguments.length && v.callee.name === 'Set') return `Make an empty set called ${name}. A set keeps each value only once.`
@@ -89,6 +110,7 @@ export function explain (code, tree = parse(code, { ecmaVersion: 'latest', locat
   function express (n) {
     const own = cpp && cpp.express(n)
     if (own) return own
+    if (reads(n)) return `Read ${reads(n)} and don’t keep it.`
     if (n.type === 'UpdateExpression') return n.operator === '++' ? `Add 1 to ${c(n.argument)}.` : `Take 1 away from ${c(n.argument)}.`
     if (n.type === 'AssignmentExpression') {
       const [a, b] = [n.left, n.right]
@@ -210,7 +232,9 @@ export function explain (code, tree = parse(code, { ecmaVersion: 'latest', locat
       case 'ForOfStatement': say(`Take each item of ${c(n.right)} in turn and call it ${c(n.left.declarations?.[0].id || n.left)}.`); return round(n)
       case 'ForInStatement': say(`Take each key of ${c(n.right)} in turn and call it ${c(n.left.declarations?.[0].id || n.left)}.`); return round(n)
       case 'SwitchStatement': say(`Look at ${c(n.discriminant)} and jump to the matching case.`); return n.cases.forEach(k => k.consequent.forEach(s => visit(s)))
-      case 'TryStatement': say('Try the lines inside. If one breaks, carry on from the ⟦catch⟧ part.')
+      case 'TryStatement':
+        if (n.closes) { say(`⟦${n.closes}⟧ is closed by itself once the lines inside are done.`); return visit(n.block) }
+        say('Try the lines inside. If one breaks, carry on from the ⟦catch⟧ part.')
         if (cpp) for (const h of n.handlers) add(h, h.typ ? `If ${h.param ? `an error of this kind was thrown, call it ${c(h.param)}` : 'an error of this kind was thrown, carry on here'}.` : 'Any other error lands here.')
         return [n.block, ...(n.handlers || [n.handler]).map(h => h?.body), n.finalizer].forEach(b => b && visit(b))
       case 'LabeledStatement': return visit(n.body)
