@@ -2,6 +2,7 @@ import { basicSetup, EditorView } from 'codemirror'
 import { Compartment, EditorState, StateEffect, StateField, RangeSetBuilder } from '@codemirror/state'
 import { Decoration, GutterMarker, gutter } from '@codemirror/view'
 import { javascript } from '@codemirror/lang-javascript'
+import { cpp } from '@codemirror/lang-cpp'
 import { java } from '@codemirror/lang-java'
 import { python } from '@codemirror/lang-python'
 import { HighlightStyle, syntaxHighlighting, indentUnit } from '@codemirror/language'
@@ -57,8 +58,8 @@ const colours = HighlightStyle.define([
 ])
 
 const language = new Compartment()
-const NAMES = { js: 'JavaScript', py: 'Python', java: 'Java' }
-const speak = lang => ({ js: [javascript(), indentUnit.of('  ')], py: [python(), indentUnit.of('    ')], java: [java(), indentUnit.of('    ')] })[lang]
+const NAMES = { js: 'JavaScript', py: 'Python', java: 'Java', cpp: 'C++' }
+const speak = lang => ({ js: [javascript(), indentUnit.of('  ')], py: [python(), indentUnit.of('    ')], java: [java(), indentUnit.of('    ')], cpp: [cpp(), indentUnit.of('    ')] })[lang]
 
 const editor = new EditorView({
   parent: $('editor'),
@@ -78,7 +79,7 @@ let job = 0
 let debounce = 0
 let guard = 0
 let patience = 0
-const cooks = { js: { worker: null, busy: false }, java: { worker: null, busy: false }, py: { worker: null, busy: false, ready: false } }
+const cooks = { js: { worker: null, busy: false }, java: { worker: null, busy: false }, cpp: { worker: null, busy: false }, py: { worker: null, busy: false, ready: false } }
 
 const blob = text => URL.createObjectURL(new Blob([text], { type: 'text/javascript' }))
 
@@ -132,7 +133,7 @@ async function cook () {
     if (!c.worker) hire('py')
     return
   }
-  // JavaScript and Java restart instantly. Python is slow to start, so it finishes its current run and takes the newest code.
+  // JavaScript, Java and C++ restart instantly. Python is slow to start, so it finishes its current run and takes the newest code.
   if (lang !== 'py' && (!c.worker || c.busy)) hire(lang)
   job++
   c.busy = true
@@ -157,7 +158,7 @@ function receive (run) {
     document.body.classList.add('stale')
     hero.cook(0)
     patience = setTimeout(() => {
-      say('typing', run.field ? 'One of the boxes under your code isn’t finished' : run.line ? `Can’t read line ${run.line} yet` : 'Can’t read this yet', run.message, /cannot be|cannot find|lossy|cannot assign|might not|missing return|effectively final|given types|dereferenced|operand types/.test(run.message) ? 'Java checks names and types before it runs anything, so nothing has run yet.' : 'Something is unfinished or misspelt, such as a missing bracket or quote. DOSA runs your code as soon as it can read it.')
+      say('typing', run.field ? 'One of the boxes under your code isn’t finished' : run.line ? `Can’t read line ${run.line} yet` : 'Can’t read this yet', run.message, /cannot|lossy|might not|missing return|effectively final|given types|dereferenced|operand|undeclared|no member|no matching|unknown type|redefinition|private|const/.test(run.message) && ['java', 'cpp'].includes(state.lang) ? `${NAMES[state.lang]} checks names and types before it runs anything, so nothing has run yet.` : 'Something is unfinished or misspelt, such as a missing bracket or quote. DOSA runs your code as soon as it can read it.')
       if (!run.field && run.line) editor.dispatch({ effects: setMarks.of({ line: run.line, kind: 'bad', hits: {} }) })
     }, 1300)
     return
@@ -173,7 +174,7 @@ function receive (run) {
   const ran = call ? `DOSA ran ⟦${call}⟧` : 'DOSA ran your code'
   if (!code().trim()) say('typing', 'Write some code', 'Type or paste anything on this page.', 'DOSA runs it as you type, then shows every step, the time and the space.')
   else if (run.status === 'pass') say('good', 'It works', `${ran} and got ⟦${brief(run.got)}⟧, which is the right answer.`)
-  else if (run.status === 'done' && !run.total) say('typing', 'Nothing has run yet', 'DOSA read your code, but nothing in it was called.', 'Call your code in the “Run this” box' + (state.lang === 'java' ? ', or add a ⟦main⟧ method.' : '.'))
+  else if (run.status === 'done' && !run.total) say('typing', 'Nothing has run yet', 'DOSA read your code, but nothing in it was called.', 'Call your code in the “Run this” box' + ({ java: ', or add a ⟦main⟧ method.', cpp: ', or add a ⟦main⟧ function.' }[state.lang] || '.'))
   else if (run.status === 'done') say('good', 'It runs', call && run.got ? `${ran} and got ⟦${brief(run.got)}⟧.` : `${ran} to the end.`, 'Nothing went wrong. To have the answer checked too, fill in “It should give”.')
   else if (run.status === 'wrong') say('bad', 'Wrong answer', `${ran} and got ⟦${brief(run.got)}⟧. It should be ⟦${brief(run.want)}⟧.`, 'The code ran to the end, so nothing is misspelt. The logic is off. Go back through the steps to find where it first goes wrong.')
   else if (run.status === 'error') say('bad', run.line ? `It broke on line ${run.line}` : 'It broke before it started', run.message, plain(run.message))
@@ -360,7 +361,7 @@ $('back').onclick = () => { pause(); go(state.at - 1) }
 $('next').onclick = () => { pause(); go(state.at + 1) }
 $('slider').oninput = e => { pause(); go(Number(e.target.value)) }
 
-const STARTER = { js: '', py: '', java: '' }
+const STARTER = { js: '', py: '', java: '', cpp: '' }
 const recipeOf = id => recipes.find(r => r.id === id)
 
 function drawTries () {
@@ -391,8 +392,9 @@ const fresh = (id, lang) => {
   return r ? { code: r[lang], call: forLang(r.call, lang), expect: forLang(r.expect, lang), grow: r.grow } : { code: STARTER[lang] }
 }
 const JAVA_NAME = /\b(?:class|record)\s+(?!Solution\b|Main\b)([A-Z]\w*)|^\s*(?:(?:public|private|static|final)\s+)*[\w.]+(?:<[\w<>, .]+>)?(?:\[\])*\s+(?!main\b)([a-z]\w*)\s*\([^)]*\)\s*\{/m
-const javaName = text => { const m = JAVA_NAME.exec(text || ''); return m && (m[1] || m[2]) }
-const titleOf = (id, text) => recipeOf(id)?.name || /(?:function|def)\s+(\w+)/.exec(text || '')?.[1] || /(?:const|let)\s+(\w+)\s*=\s*(?:\(|\w+\s*=>)/.exec(text || '')?.[1] || javaName(text) || 'Untitled page'
+const CPP_NAME = /\b(?:class|struct)\s+(?!Solution\b|ListNode\b|TreeNode\b|Node\b)([A-Z]\w*)|^\s*(?:(?:static|inline|const|unsigned|long)\s+)*[\w:]+(?:<[\w<>, :*]+>)?[\s*&]+(?!main\b)([a-z]\w*)\s*\([^)]*\)\s*\{/m
+const typedName = text => { const m = (state.lang === 'cpp' ? CPP_NAME : JAVA_NAME).exec(text || ''); return m && (m[1] || m[2]) }
+const titleOf = (id, text) => recipeOf(id)?.name || /(?:function|def)\s+(\w+)/.exec(text || '')?.[1] || /(?:const|let)\s+(\w+)\s*=\s*(?:\(|\w+\s*=>)/.exec(text || '')?.[1] || typedName(text) || 'Untitled page'
 
 function open (id, lang, doc = read().docs?.[`${id}:${lang}`] || fresh(id, lang)) {
   Object.assign(state, { id, lang, order: null, previous: null, goal: doc.goal || {}, growth: null, run: null })

@@ -1,4 +1,5 @@
 import { parse } from 'acorn'
+import { cppWords } from './cpp/explain.js'
 
 const isFunction = n => /Function/.test(n?.type)
 const COMPARE = { '===': 'equals', '==': 'equals', '!==': 'is different from', '!=': 'is different from', '<': 'is less than', '>': 'is greater than', '<=': 'is at most', '>=': 'is at least' }
@@ -28,11 +29,15 @@ export function explain (code, tree = parse(code, { ecmaVersion: 'latest', locat
   const and = list => list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`
   const method = n => n?.type === 'CallExpression' && n.callee.type === 'MemberExpression' && !n.callee.computed ? n.callee.property.name : null
 
+  const cpp = tree.cpp && cppWords(code, { c, and, method, isFunction })
+
   function cond (n) {
     if (n.type === 'LogicalExpression' && ['&&', '||'].includes(n.operator)) {
       const mixed = [n.left, n.right].some(x => x.type === 'LogicalExpression' && x.operator !== n.operator)
       if (!mixed) return `${cond(n.left)}, ${n.operator === '&&' ? 'and' : 'or'} ${cond(n.right)}`
     }
+    const own = cpp && cpp.cond(n)
+    if (own) return own
     if (n.type === 'BinaryExpression' && java && n.right.value === null && n.right.type === 'Literal') return `${c(n.left)} is ${n.operator === '!=' ? 'not ' : ''}⟦null⟧`
     if (n.type === 'BinaryExpression' && COMPARE[n.operator]) return `${c(n.left)} ${COMPARE[n.operator]} ${c(n.right)}`
     if (java && method(n) === 'isEmpty') return `${c(n.callee.object)} is empty`
@@ -47,7 +52,7 @@ export function explain (code, tree = parse(code, { ecmaVersion: 'latest', locat
       if (['Identifier', 'MemberExpression'].includes(a.type)) return `${c(a)} is empty, zero or false`
       return `${c(a)} is false`
     }
-    if (java) return `${c(n)} is true`
+    if (java || cpp) return `${c(n)} is true`
     if (n.type === 'MemberExpression' && ['length', 'size'].includes(n.property.name)) return `${c(n)} is not zero`
     if (n.type === 'Identifier' || n.type === 'MemberExpression') return `${c(n)} is not empty, zero or false`
     return `${c(n)} is true`
@@ -82,6 +87,8 @@ export function explain (code, tree = parse(code, { ecmaVersion: 'latest', locat
   }
 
   function express (n) {
+    const own = cpp && cpp.express(n)
+    if (own) return own
     if (n.type === 'UpdateExpression') return n.operator === '++' ? `Add 1 to ${c(n.argument)}.` : `Take 1 away from ${c(n.argument)}.`
     if (n.type === 'AssignmentExpression') {
       const [a, b] = [n.left, n.right]
@@ -134,6 +141,8 @@ export function explain (code, tree = parse(code, { ecmaVersion: 'latest', locat
 
   const SIMPLE = /^(Return|Break|Continue|Throw|Expression|Yield)Statement$/
   function simple (n) {
+    const own = cpp && cpp.simple(n)
+    if (own) return own
     if (n.type === 'ReturnStatement') return n.argument ? `Give back ${c(n.argument)} and leave this function.` : 'Leave this function.'
     if (n.type === 'YieldStatement') return `Use ${c(n.argument)} as the result.`
     if (n.type === 'BreakStatement') return 'Stop the loop here.'
@@ -151,6 +160,11 @@ export function explain (code, tree = parse(code, { ecmaVersion: 'latest', locat
 
   function visit (n, before = '') {
     const say = text => add(n, before ? before + lower(text) : text)
+    if (cpp && /^(Function|Class|Enum)Declaration$|^MethodDefinition$|^TypeAlias$/.test(n.type)) {
+      say(cpp.declare(n))
+      if (n.type === 'ClassDeclaration') return n.body?.body.forEach(m => visit(m))
+      return inside(n.value || n)
+    }
     if (SIMPLE.test(n.type)) {
       say(simple(n))
       if (n.expression?.arguments) n.expression.arguments.filter(isFunction).forEach(inside)
@@ -159,14 +173,14 @@ export function explain (code, tree = parse(code, { ecmaVersion: 'latest', locat
     switch (n.type) {
       case 'BlockStatement': return n.body.forEach(s => visit(s))
       case 'VariableDeclaration':
-        for (const d of n.declarations) { add(d, store(d.id, d.init, true)); if (isFunction(d.init)) inside(d.init) }
+        for (const d of n.declarations) { add(d, (cpp && cpp.store(d, d.init, true)) || store(d.id, d.init, true)); if (isFunction(d.init)) inside(d.init) }
         return
       case 'FunctionDeclaration': say(defined(n.id.name, n)); return inside(n)
       case 'MethodDefinition':
         say(n.kind === 'constructor' ? `Say how a new object is made${n.value.params.length ? `, from ${and(n.value.params.map(c))}` : ''}. This runs each time ⟦new⟧ is used.` : n.value.body ? defined(n.key.name, n.value) : `Promise a function called ⟦${n.key.name}⟧. Other classes say what it does.`)
         return inside(n.value)
       case 'FieldDeclaration':
-        for (const d of n.declarations) add(d, d.init ? store(d.id, d.init, true) : `Every object of this class has its own ${c(d.id)}.`)
+        for (const d of n.declarations) add(d, d.init ? (cpp && cpp.store(d, d.init, true)) || store(d.id, d.init, true) : `Every object of this class has its own ${c(d.id)}.`)
         return
       case 'Initializer': case 'Compact': return visit(n.block)
       case 'ClassDeclaration':
@@ -180,6 +194,7 @@ export function explain (code, tree = parse(code, { ecmaVersion: 'latest', locat
       case 'IfStatement': {
         const same = SIMPLE.test(n.consequent.type) && n.consequent.loc.start.line === n.loc.start.line
         say(`Check whether ${cond(n.test)}. ` + (same ? `If so, ${lower(simple(n.consequent))}` : 'The lines inside run only if this is true.'))
+        if (n.init) add(n, `First, ${lower(n.init.type === 'ExpressionStatement' ? express(n.init.expression) : store(n.init.declarations[0].id, n.init.declarations[0].init, true))}`)
         if (!same) visit(n.consequent)
         if (n.alternate) visit(n.alternate, n.alternate.type === 'BlockStatement' ? '' : 'Otherwise, ')
         return
@@ -195,10 +210,17 @@ export function explain (code, tree = parse(code, { ecmaVersion: 'latest', locat
       case 'ForOfStatement': say(`Take each item of ${c(n.right)} in turn and call it ${c(n.left.declarations?.[0].id || n.left)}.`); return round(n)
       case 'ForInStatement': say(`Take each key of ${c(n.right)} in turn and call it ${c(n.left.declarations?.[0].id || n.left)}.`); return round(n)
       case 'SwitchStatement': say(`Look at ${c(n.discriminant)} and jump to the matching case.`); return n.cases.forEach(k => k.consequent.forEach(s => visit(s)))
-      case 'TryStatement': say('Try the lines inside. If one breaks, carry on from the ⟦catch⟧ part.'); return [n.block, ...(n.handlers || [n.handler]).map(h => h?.body), n.finalizer].forEach(b => b && visit(b))
+      case 'TryStatement': say('Try the lines inside. If one breaks, carry on from the ⟦catch⟧ part.')
+        if (cpp) for (const h of n.handlers) add(h, h.typ ? `If ${h.param ? `an error of this kind was thrown, call it ${c(h.param)}` : 'an error of this kind was thrown, carry on here'}.` : 'Any other error lands here.')
+        return [n.block, ...(n.handlers || [n.handler]).map(h => h?.body), n.finalizer].forEach(b => b && visit(b))
       case 'LabeledStatement': return visit(n.body)
     }
   }
   tree.body.forEach(s => visit(s))
+  if (cpp) {
+    const loose = tree.body.find(s => s.loose)
+    if (loose) add(loose, 'Real C++ needs this inside ⟦int main() { }⟧. DOSA runs it anyway.')
+    cpp.outside((line, text) => { lines[line] ||= text })
+  }
   return lines
 }

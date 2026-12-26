@@ -6,7 +6,7 @@ Type code and see what it really does: every step, where it breaks, and how one 
 
 ## Status
 
-The 3D intro works, and so does the live kitchen in JavaScript, Python and Java. C++ is not built yet.
+The 3D intro works, and so does the live kitchen in JavaScript, Python, Java and C++.
 
 Try it: https://shivarajnkengannavar.github.io/DOSA/
 
@@ -18,7 +18,7 @@ Open `index.html` in a browser. Nothing to install. Press **Play with sound** fo
 
 Open `play.html`, or press **Start cooking** after the intro.
 
-- Start on a blank page, or search the menu: 28 recipes, each in all three languages.
+- Start on a blank page, or search the menu: 28 recipes, each in all four languages.
 - On a blank page, DOSA picks an input for your code, runs it and shows its time and space. It always says what it picked, and you can type your own.
 - Every line gets a plain sentence and a count of how often it ran.
 - Set a goal for time or space and see whether your code meets it.
@@ -36,7 +36,9 @@ What to know:
 - Python is real CPython 3.14 inside the page. The first use loads about 8.5 MB from `dist/python.js`, and it works offline. `input()` and extra packages such as NumPy don't work.
 - Java runs in DOSA's own Java, written for this page, so nothing is downloaded or sent anywhere. It checks names and types like the real compiler. Its printed output is tested against JDK 25 on the programs in `test/java`.
 - Java limits: no typed input (`Scanner`), threads, files, `BigInteger`, `ListIterator`, `try (...)` with resources, or matching on types inside `switch`. `==` on two Strings compares the text, and DOSA warns you on that line, because real Java compares objects.
-- `ListNode` and `TreeNode` are ready to use in Java. The boxes accept simple input such as `[3, 8]`, `linked([1, 2])` and `tree(7)`.
+- C++ also runs in DOSA's own runner, with nothing to download. Its printed output is tested against clang++ on the programs in `test/cpp`. Where real C++ would quietly read bad memory, such as past the end of a vector, through a deleted pointer or from a variable that was never set, DOSA stops and says so.
+- C++ limits: no typed input (`cin`), `goto`, `optional`, threads, files, templates with `...`, special cases of templates, or more than one parent class. `unordered_map` and `unordered_set` promise no order; DOSA walks them in the order items arrived, so a real compiler may print them differently.
+- `ListNode` and `TreeNode` are ready to use in Java and C++. The boxes accept simple input such as `[3, 8]`, `linked([1, 2])` and `tree(7)`.
 - Space counts what your code adds, not the input it was given.
 - Common built-ins such as `includes`, `slice`, `sort` and spread are charged for the values they go through. Others, such as joining strings with `+` in JavaScript, are not.
 - The first 2,000 steps can be replayed. Code is stopped after 200,000.
@@ -69,6 +71,7 @@ The site is served from the `gh-pages` branch. To publish: `git push origin main
 | `src/engine.js` | Runs and records JavaScript |
 | `src/py/dosa.py` | Does the same for Python |
 | `src/java-tool.js`, `src/java/` | Reads, checks and runs Java |
+| `src/cpp-tool.js`, `src/cpp/` | Reads, checks and runs C++ |
 | `src/auto.js` | Picks an input when the boxes are empty |
 | `src/explain.js`, `src/hints.js`, `src/words.js` | Every plain-English explanation |
 | `src/session.js`, `src/fit.js` | Judges a run and measures its growth |

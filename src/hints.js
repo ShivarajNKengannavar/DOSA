@@ -29,6 +29,24 @@ const HINTS = {
     [/->/, '⟦->⟧ makes a small function: inputs on the left, what to do on the right.'],
     [/\s\?\s[^:]+:/, '⟦a ? b : c⟧ means: if a is true use b, otherwise use c.']
   ],
+  cpp: [
+    ...BOTH,
+    [/\/ \d+\b(?![.\d])/, 'Between whole numbers, ⟦/⟧ drops anything after the decimal point.'],
+    [/- ''/, 'Letters are stored as numbers, so taking away a letter gives its distance from it.'],
+    [/\)\s*\{?\s*\w+\s*&\w|\w[\w<>]*& ?\w+[,)]/, 'The ⟦&⟧ means the function works on the original, not on a copy.'],
+    [/\w->\w/, '⟦->⟧ follows a pointer to the object and reads something inside it.'],
+    [/(^|[^\w)\]] ?)\*\w+(?=[ ;)=.+-])(?!\w)/, 'A ⟦*⟧ in front of a pointer means the value it points to.'],
+    [/\bauto\b/, '⟦auto⟧ lets C++ work out the type by itself.'],
+    [/\[[&=]?[\w, &=]*\]\s*\(/, '⟦[ ](...) { }⟧ makes a small function. The square brackets say which outside variables it can use: ⟦&⟧ means the originals, ⟦=⟧ means copies.'],
+    [/\bINT_MAX\b/, '⟦INT_MAX⟧ is the biggest number an ⟦int⟧ can hold.'],
+    [/\bINT_MIN\b/, '⟦INT_MIN⟧ is the smallest number an ⟦int⟧ can hold.'],
+    [/\bmax\(/, '⟦max⟧ picks the bigger value.'],
+    [/\bmin\(/, '⟦min⟧ picks the smaller value.'],
+    [/\bmove\(/, '⟦move⟧ hands a value over instead of copying it.'],
+    [/\.substr\(/, '⟦substr(a, b)⟧ copies b letters, starting at position a.'],
+    [/\bnpos\b/, '⟦npos⟧ is what ⟦find⟧ gives back when there is no match.'],
+    [/\s\?\s[^:]+:/, '⟦a ? b : c⟧ means: if a is true use b, otherwise use c.']
+  ],
   py: [
     ...BOTH,
     [/[^/]\/\/[^/]/, '⟦//⟧ divides and rounds down to a whole number.'],

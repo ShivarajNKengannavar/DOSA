@@ -2,11 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { jsTool } from '../src/engine.js'
 import { javaTool } from '../src/java-tool.js'
+import { cppTool } from '../src/cpp-tool.js'
 import { cook } from '../src/session.js'
 import { recipes, triesFor, applyTry, forLang } from '../src/recipes.js'
 
 // Each language has its own test file, so they run side by side. Python is only loaded where it is needed.
-export const tools = { js: jsTool, java: javaTool }
+export const tools = { js: jsTool, java: javaTool, cpp: cppTool }
 export async function taste (lang, doc) {
   const out = {}
   await cook(tools[lang], { lang, ...doc }, m => Object.assign(out, m))

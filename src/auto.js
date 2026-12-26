@@ -29,24 +29,28 @@ function build (fn, kinds, lang) {
   const boxed = kinds.some(k => k !== 'int')
   const run = []
   const grow = []
+  const hard = []
   fn.params.forEach((p, i) => {
     const kind = kinds[i]
     let pair
     if (kind === 'list') pair = sorted ? ['[1, 3, 4, 7, 9]', 'ordered(n)'] : ['[4, 2, 5, 1, 3]', 'shuffled(n)']
     else if (kind === 'word') pair = ['"banana"', 'word(n)']
+    else if (kind === 'none' && lang === 'cpp') pair = ['{}', '{}']
     else if (FIXED[kind]) pair = FIXED[kind]
     else if (HELPER[kind]) pair = [`${HELPER[kind]}(${SMALL[kind]})`, `${HELPER[kind]}(n)`]
     else if (!boxed) pair = ['6', 'n']
     else if (/^(lo|low|left|l|start|begin|i|src|source|from|r|c|row|col|u|v|node)$/i.test(p.name)) pair = ['0', '0']
     else if (/^(hi|high|right|end|r)$/i.test(p.name)) pair = ['4', 'n - 1']
     else if (/^(n|size|length|len|count)$/i.test(p.name)) pair = ['5', 'n']
-    else if (/^(k|steps|window|w|times)$/i.test(p.name)) pair = ['2', { py: 'n // 2', java: 'n / 2' }[lang] || 'Math.floor(n / 2)']
+    else if (/^(k|steps|window|w|times)$/i.test(p.name)) pair = ['2', { py: 'n // 2', java: 'n / 2', cpp: 'n / 2' }[lang] || 'Math.floor(n / 2)']
     else pair = ['3', 'n']
     run.push(pair[0])
     grow.push(pair[1])
+    // Something that isn't there makes a search look everywhere, which is its slowest case.
+    hard.push(kind === 'int' && boxed && /^(target|goal|key|val|value|x|needle|sum)$/i.test(p.name) ? '-1' : pair[1])
   })
   const head = fn.head || (fn.owner ? `${lang === 'py' ? '' : 'new '}${fn.owner}().${fn.name}` : fn.name)
-  return { run: `${head}(${run.join(', ')})`, grow: `${head}(${grow.join(', ')})` }
+  return { run: `${head}(${run.join(', ')})`, grow: `${head}(${grow.join(', ')})`, hard: `${head}(${hard.join(', ')})` }
 }
 
 // The best guess first, then a few alternatives in case the code rejects it.

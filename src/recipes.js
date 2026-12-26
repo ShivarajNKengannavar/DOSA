@@ -1,4 +1,4 @@
-// Every recipe exists in all three languages and shares one call. `tries` are one-line changes, and the tests hold each one to `then`.
+// Every recipe exists in all four languages and shares one call. `tries` are one-line changes, and the tests hold each one to `then`.
 const group = (name, items) => items.map(r => ({ ...r, group: name }))
 
 export const recipes = [
@@ -18,6 +18,12 @@ export const recipes = [
     return -1`,
       java: `int search(int[] nums, int target) {
     for (int i = 0; i < nums.length; i++) {
+        if (nums[i] == target) return i;
+    }
+    return -1;
+}`,
+      cpp: `int search(vector<int>& nums, int target) {
+    for (int i = 0; i < nums.size(); i++) {
         if (nums[i] == target) return i;
     }
     return -1;
@@ -59,10 +65,21 @@ export const recipes = [
     }
     return -1;
 }`,
+      cpp: `int search(vector<int>& nums, int target) {
+    int lo = 0;
+    int hi = nums.size() - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2;
+        if (nums[mid] == target) return mid;
+        if (nums[mid] < target) lo = mid + 1;
+        else hi = mid - 1;
+    }
+    return -1;
+}`,
       tries: [
         { label: 'Forget the + 1', from: 'lo = mid + 1', to: 'lo = mid', then: 'stuck' },
         { label: 'Stop one early', from: 'lo <= hi', to: 'lo < hi', then: 'wrong' },
-        { label: 'Copy the slice', from: 'nums[mid] === target', to: 'nums.slice(lo, hi + 1)[mid - lo] === target', pyFrom: 'nums[mid] == target', pyTo: 'nums[lo:hi + 1][mid - lo] == target', javaFrom: 'nums[mid] == target', javaTo: 'Arrays.copyOfRange(nums, lo, hi + 1)[mid - lo] == target', then: 'n' }
+        { label: 'Copy the slice', from: 'nums[mid] === target', to: 'nums.slice(lo, hi + 1)[mid - lo] === target', pyFrom: 'nums[mid] == target', pyTo: 'nums[lo:hi + 1][mid - lo] == target', javaFrom: 'nums[mid] == target', javaTo: 'Arrays.copyOfRange(nums, lo, hi + 1)[mid - lo] == target', cppFrom: 'nums[mid] == target', cppTo: 'vector<int>(nums.begin() + lo, nums.begin() + hi + 1)[mid - lo] == target', then: 'n' }
       ]
     },
     {
@@ -93,7 +110,16 @@ export const recipes = [
     }
     return new int[0];
 }`,
-      tries: [{ label: 'Search the list instead', from: 'seen.has(need)', to: 'nums.indexOf(need) > i', pyFrom: 'need in seen:', pyTo: 'need in nums[:i]:', then: 'n²', js: false }]
+      cpp: `vector<int> twoSum(vector<int>& nums, int target) {
+    unordered_map<int, int> seen;
+    for (int i = 0; i < nums.size(); i++) {
+        int need = target - nums[i];
+        if (seen.count(need)) return {seen[need], i};
+        seen[nums[i]] = i;
+    }
+    return {};
+}`,
+      tries: [{ label: 'Search the list instead', from: 'seen.has(need)', to: 'nums.indexOf(need) > i', pyFrom: 'need in seen:', pyTo: 'need in nums[:i]:', cppFrom: 'seen.count(need)', cppTo: 'count(nums.begin(), nums.begin() + i, need)', then: 'n²', js: false }]
     },
     {
       id: 'duplicate', name: 'Find a duplicate', time: 'n', space: 'n', call: 'hasDuplicate([3, 8, 5, 1, 8, 2])', expect: 'true', grow: 'hasDuplicate(ordered(n))',
@@ -120,9 +146,17 @@ export const recipes = [
     }
     return false;
 }`,
+      cpp: `bool hasDuplicate(vector<int>& nums) {
+    unordered_set<int> seen;
+    for (int x : nums) {
+        if (seen.count(x)) return true;
+        seen.insert(x);
+    }
+    return false;
+}`,
       tries: [
-        { label: 'Scan the whole set each time', from: 'seen.has(x)', to: '[...seen].includes(x)', pyFrom: 'x in seen', pyTo: 'x in list(seen)', javaFrom: 'seen.contains(x)', javaTo: 'new ArrayList<>(seen).contains(x)', then: 'n²' },
-        { label: 'Forget to remember', from: '    seen.add(x);\n', to: '', pyFrom: '        seen.add(x)\n', pyTo: '', javaFrom: '        seen.add(x);\n', javaTo: '', then: 'wrong' }
+        { label: 'Scan the whole set each time', from: 'seen.has(x)', to: '[...seen].includes(x)', pyFrom: 'x in seen', pyTo: 'x in list(seen)', javaFrom: 'seen.contains(x)', javaTo: 'new ArrayList<>(seen).contains(x)', cppFrom: 'seen.count(x)', cppTo: 'count(seen.begin(), seen.end(), x)', then: 'n²' },
+        { label: 'Forget to remember', from: '    seen.add(x);\n', to: '', pyFrom: '        seen.add(x)\n', pyTo: '', javaFrom: '        seen.add(x);\n', javaTo: '', cppFrom: '        seen.insert(x);\n', cppTo: '', then: 'wrong' }
       ]
     }
   ]),
@@ -152,6 +186,18 @@ export const recipes = [
       java: `int[] sort(int[] nums) {
     for (int i = 0; i < nums.length; i++) {
         for (int j = 0; j < nums.length - 1 - i; j++) {
+            if (nums[j] > nums[j + 1]) {
+                int temp = nums[j];
+                nums[j] = nums[j + 1];
+                nums[j + 1] = temp;
+            }
+        }
+    }
+    return nums;
+}`,
+      cpp: `vector<int> sort(vector<int> nums) {
+    for (int i = 0; i < nums.size(); i++) {
+        for (int j = 0; j + 1 < nums.size() - i; j++) {
             if (nums[j] > nums[j + 1]) {
                 int temp = nums[j];
                 nums[j] = nums[j + 1];
@@ -201,7 +247,19 @@ export const recipes = [
     }
     return nums;
 }`,
-      tries: [{ label: 'Forget to step back', from: '      j--;\n', to: '', pyFrom: '            j -= 1\n', pyTo: '', javaFrom: '            j--;\n', javaTo: '', then: 'stuck' }]
+      cpp: `vector<int> sort(vector<int> nums) {
+    for (int i = 1; i < nums.size(); i++) {
+        int x = nums[i];
+        int j = i - 1;
+        while (j >= 0 && nums[j] > x) {
+            nums[j + 1] = nums[j];
+            j--;
+        }
+        nums[j + 1] = x;
+    }
+    return nums;
+}`,
+      tries: [{ label: 'Forget to step back', from: '      j--;\n', to: '', pyFrom: '            j -= 1\n', pyTo: '', javaFrom: '            j--;\n', javaTo: '', cppFrom: '            j--;\n', cppTo: '', then: 'stuck' }]
     },
     {
       id: 'merge', name: 'Merge sort', time: 'n log n', space: 'n', call: 'sort([5, 2, 9, 1, 6, 3])', expect: '[1, 2, 3, 5, 6, 9]', grow: 'sort(shuffled(n))',
@@ -260,7 +318,23 @@ export const recipes = [
     while (j < right.length) out[k++] = right[j++];
     return out;
 }`,
-      tries: [{ label: 'Drop the right leftovers', from: '  while (j < right.length) out.push(right[j++]);\n', to: '', pyFrom: '    while j < len(right):\n        out.append(right[j])\n        j += 1\n', pyTo: '', javaFrom: '    while (j < right.length) out[k++] = right[j++];\n', javaTo: '', then: 'wrong' }]
+      cpp: `vector<int> sort(vector<int> nums) {
+    if (nums.size() <= 1) return nums;
+    int mid = nums.size() / 2;
+    vector<int> left = sort(vector<int>(nums.begin(), nums.begin() + mid));
+    vector<int> right = sort(vector<int>(nums.begin() + mid, nums.end()));
+    vector<int> out;
+    int i = 0;
+    int j = 0;
+    while (i < left.size() && j < right.size()) {
+        if (left[i] <= right[j]) out.push_back(left[i++]);
+        else out.push_back(right[j++]);
+    }
+    while (i < left.size()) out.push_back(left[i++]);
+    while (j < right.size()) out.push_back(right[j++]);
+    return out;
+}`,
+      tries: [{ label: 'Drop the right leftovers', from: '  while (j < right.length) out.push(right[j++]);\n', to: '', pyFrom: '    while j < len(right):\n        out.append(right[j])\n        j += 1\n', pyTo: '', javaFrom: '    while (j < right.length) out[k++] = right[j++];\n', javaTo: '', cppFrom: '    while (j < right.size()) out.push_back(right[j++]);\n', cppTo: '', then: 'wrong' }]
     },
     {
       id: 'quick', name: 'Quick sort', time: 'n log n', space: 'log n', call: 'sort([5, 2, 9, 1, 6, 3])', expect: '[1, 2, 3, 5, 6, 9]', grow: 'sort(shuffled(n))',
@@ -319,7 +393,26 @@ void swap(int[] nums, int a, int b) {
     nums[a] = nums[b];
     nums[b] = temp;
 }`,
-      tries: [{ label: 'Forget to place the pivot', from: '  [nums[i], nums[hi]] = [nums[hi], nums[i]];\n', to: '', pyFrom: '    nums[i], nums[hi] = nums[hi], nums[i]\n', pyTo: '', javaFrom: '    swap(nums, i, hi);\n', javaTo: '', then: 'wrong' }]
+      cpp: `void sortPart(vector<int>& nums, int lo, int hi) {
+    if (lo >= hi) return;
+    int pivot = nums[hi];
+    int i = lo;
+    for (int j = lo; j < hi; j++) {
+        if (nums[j] < pivot) {
+            swap(nums[i], nums[j]);
+            i++;
+        }
+    }
+    swap(nums[i], nums[hi]);
+    sortPart(nums, lo, i - 1);
+    sortPart(nums, i + 1, hi);
+}
+
+vector<int> sort(vector<int> nums) {
+    sortPart(nums, 0, nums.size() - 1);
+    return nums;
+}`,
+      tries: [{ label: 'Forget to place the pivot', from: '  [nums[i], nums[hi]] = [nums[hi], nums[i]];\n', to: '', pyFrom: '    nums[i], nums[hi] = nums[hi], nums[i]\n', pyTo: '', javaFrom: '    swap(nums, i, hi);\n', javaTo: '', cppFrom: '    swap(nums[i], nums[hi]);\n', cppTo: '', then: 'wrong' }]
     }
   ]),
   ...group('Text', [
@@ -354,7 +447,17 @@ void swap(int[] nums, int a, int b) {
     }
     return true;
 }`,
-      tries: [{ label: 'Start one too far', from: 'text.length - 1', to: 'text.length', pyFrom: 'len(text) - 1', pyTo: 'len(text) - 2', javaFrom: 'text.length() - 1', javaTo: 'text.length()', javaThen: 'error', then: 'wrong' }]
+      cpp: `bool check(string text) {
+    int left = 0;
+    int right = text.size() - 1;
+    while (left < right) {
+        if (text[left] != text[right]) return false;
+        left++;
+        right--;
+    }
+    return true;
+}`,
+      tries: [{ label: 'Start one too far', from: 'text.length - 1', to: 'text.length', pyFrom: 'len(text) - 1', pyTo: 'len(text) - 2', javaFrom: 'text.length() - 1', javaTo: 'text.length()', cppFrom: 'text.size() - 1', cppTo: 'text.size()', javaThen: 'error', then: 'wrong' }]
     },
     {
       id: 'anagram', name: 'Anagram check', time: 'n', space: '1', call: 'anagram("listen", "silent")', expect: 'true', grow: 'anagram(word(n), word(n))',
@@ -387,6 +490,16 @@ void swap(int[] nums, int a, int b) {
         int letter = b.charAt(i) - 'a';
         if (count[letter] == 0) return false;
         count[letter]--;
+    }
+    return true;
+}`,
+      cpp: `bool anagram(string a, string b) {
+    if (a.size() != b.size()) return false;
+    vector<int> count(26);
+    for (char c : a) count[c - 'a']++;
+    for (char c : b) {
+        if (count[c - 'a'] == 0) return false;
+        count[c - 'a']--;
     }
     return true;
 }`
@@ -428,7 +541,19 @@ void swap(int[] nums, int a, int b) {
     }
     return best;
 }`,
-      tries: [{ label: 'Forget the + 1', from: 'start = last[c] + 1', to: 'start = last[c]', javaFrom: 'start = last.get(c) + 1', javaTo: 'start = last.get(c)', then: 'wrong' }]
+      cpp: `int longest(string text) {
+    unordered_map<char, int> last;
+    int start = 0;
+    int best = 0;
+    for (int i = 0; i < text.size(); i++) {
+        char c = text[i];
+        if (last.count(c) && last[c] >= start) start = last[c] + 1;
+        last[c] = i;
+        best = max(best, i - start + 1);
+    }
+    return best;
+}`,
+      tries: [{ label: 'Forget the + 1', from: 'start = last[c] + 1', to: 'start = last[c]', javaFrom: 'start = last.get(c) + 1', javaTo: 'start = last.get(c)', cppFrom: 'start = last[c] + 1', cppTo: 'start = last[c]', then: 'wrong' }]
     },
     {
       id: 'brackets', name: 'Balanced brackets', time: 'n', space: '1', call: 'balanced("([]{})")', expect: 'true', grow: 'balanced(brackets(n))',
@@ -459,6 +584,19 @@ void swap(int[] nums, int a, int b) {
         else if (stack.isEmpty() || stack.pop() != pairs.get(c)) return false;
     }
     return stack.isEmpty();
+}`,
+      cpp: `bool balanced(string text) {
+    unordered_map<char, char> pairs = {{')', '('}, {']', '['}, {'}', '{'}};
+    stack<char> open;
+    for (char c : text) {
+        if (!pairs.count(c)) {
+            open.push(c);
+        } else {
+            if (open.empty() || open.top() != pairs[c]) return false;
+            open.pop();
+        }
+    }
+    return open.empty();
 }`
     }
   ]),
@@ -496,8 +634,19 @@ void swap(int[] nums, int a, int b) {
     }
     return prev;
 }`,
+      cpp: `ListNode* reverse(ListNode* head) {
+    ListNode* prev = nullptr;
+    ListNode* current = head;
+    while (current != nullptr) {
+        ListNode* next = current->next;
+        current->next = prev;
+        prev = current;
+        current = next;
+    }
+    return prev;
+}`,
       tries: [
-        { label: 'Save next too late', from: '    const next = current.next;\n    current.next = prev;', to: '    current.next = prev;\n    const next = current.next;', pyFrom: '        after = current.next\n        current.next = prev', pyTo: '        current.next = prev\n        after = current.next', javaFrom: '        ListNode next = current.next;\n        current.next = prev;', javaTo: '        current.next = prev;\n        ListNode next = current.next;', then: 'wrong' },
+        { label: 'Save next too late', from: '    const next = current.next;\n    current.next = prev;', to: '    current.next = prev;\n    const next = current.next;', pyFrom: '        after = current.next\n        current.next = prev', pyTo: '        current.next = prev\n        after = current.next', javaFrom: '        ListNode next = current.next;\n        current.next = prev;', javaTo: '        current.next = prev;\n        ListNode next = current.next;', cppFrom: '        ListNode* next = current->next;\n        current->next = prev;', cppTo: '        current->next = prev;\n        ListNode* next = current->next;', then: 'wrong' },
         { label: 'Return the old head', from: 'return prev', to: 'return head', then: 'wrong' }
       ]
     },
@@ -528,7 +677,16 @@ void swap(int[] nums, int a, int b) {
     }
     return slow.val;
 }`,
-      tries: [{ label: 'Skip the null check', from: 'fast && fast.next', to: 'fast', pyFrom: 'fast and fast.next', pyTo: 'fast', javaFrom: 'fast != null && fast.next != null', javaTo: 'fast != null', then: 'error' }]
+      cpp: `int middle(ListNode* head) {
+    ListNode* slow = head;
+    ListNode* fast = head;
+    while (fast != nullptr && fast->next != nullptr) {
+        slow = slow->next;
+        fast = fast->next->next;
+    }
+    return slow->val;
+}`,
+      tries: [{ label: 'Skip the null check', from: 'fast && fast.next', to: 'fast', pyFrom: 'fast and fast.next', pyTo: 'fast', javaFrom: 'fast != null && fast.next != null', javaTo: 'fast != null', cppFrom: 'fast != nullptr && fast->next != nullptr', cppTo: 'fast != nullptr', then: 'error' }]
     }
   ]),
   ...group('Trees', [
@@ -546,8 +704,12 @@ void swap(int[] nums, int a, int b) {
     if (node == null) return 0;
     return 1 + Math.max(depth(node.left), depth(node.right));
 }`,
+      cpp: `int depth(TreeNode* node) {
+    if (node == nullptr) return 0;
+    return 1 + max(depth(node->left), depth(node->right));
+}`,
       tries: [
-        { label: 'Forget the empty case', from: '  if (!node) return 0;\n', to: '', pyFrom: '    if not node:\n        return 0\n', pyTo: '', javaFrom: '    if (node == null) return 0;\n', javaTo: '', then: 'error' },
+        { label: 'Forget the empty case', from: '  if (!node) return 0;\n', to: '', pyFrom: '    if not node:\n        return 0\n', pyTo: '', javaFrom: '    if (node == null) return 0;\n', javaTo: '', cppFrom: '    if (node == nullptr) return 0;\n', cppTo: '', then: 'error' },
         { label: 'Forget to count this level', from: '1 + ', to: '', then: 'wrong' }
       ]
     },
@@ -581,7 +743,19 @@ void walk(TreeNode node, List<Integer> out) {
     out.add(node.val);
     walk(node.right, out);
 }`,
-      tries: [{ label: 'Visit the node first', from: '  walk(node.left, out);\n  out.push(node.val);', to: '  out.push(node.val);\n  walk(node.left, out);', pyFrom: '    walk(node.left, out)\n    out.append(node.val)', pyTo: '    out.append(node.val)\n    walk(node.left, out)', javaFrom: '    walk(node.left, out);\n    out.add(node.val);', javaTo: '    out.add(node.val);\n    walk(node.left, out);', then: 'wrong' }]
+      cpp: `void visit(TreeNode* node, vector<int>& out) {
+    if (node == nullptr) return;
+    visit(node->left, out);
+    out.push_back(node->val);
+    visit(node->right, out);
+}
+
+vector<int> walk(TreeNode* node) {
+    vector<int> out;
+    visit(node, out);
+    return out;
+}`,
+      tries: [{ label: 'Visit the node first', from: '  walk(node.left, out);\n  out.push(node.val);', to: '  out.push(node.val);\n  walk(node.left, out);', pyFrom: '    walk(node.left, out)\n    out.append(node.val)', pyTo: '    out.append(node.val)\n    walk(node.left, out)', javaFrom: '    walk(node.left, out);\n    out.add(node.val);', javaTo: '    out.add(node.val);\n    walk(node.left, out);', cppFrom: '    visit(node->left, out);\n    out.push_back(node->val);', cppTo: '    out.push_back(node->val);\n    visit(node->left, out);', then: 'wrong' }]
     },
     {
       id: 'levels', name: 'Level by level', time: 'n', space: 'n', call: 'levels(tree(7))', expect: '[[4], [2, 6], [1, 3, 5, 7]]', grow: 'levels(tree(n))',
@@ -628,6 +802,24 @@ void walk(TreeNode node, List<Integer> out) {
         out.add(level);
     }
     return out;
+}`,
+      cpp: `vector<vector<int>> levels(TreeNode* root) {
+    vector<vector<int>> out;
+    queue<TreeNode*> waiting;
+    if (root != nullptr) waiting.push(root);
+    while (!waiting.empty()) {
+        vector<int> level;
+        int size = waiting.size();
+        for (int i = 0; i < size; i++) {
+            TreeNode* node = waiting.front();
+            waiting.pop();
+            level.push_back(node->val);
+            if (node->left != nullptr) waiting.push(node->left);
+            if (node->right != nullptr) waiting.push(node->right);
+        }
+        out.push_back(level);
+    }
+    return out;
 }`
     }
   ]),
@@ -670,7 +862,19 @@ void walk(TreeNode node, List<Integer> out) {
     }
     return queue;
 }`,
-      tries: [{ label: 'Forget who was visited', from: '      seen.add(next);\n', to: '', pyFrom: '            seen.add(after)\n', pyTo: '', javaFrom: '            seen.add(next);\n', javaTo: '', then: 'wrong' }]
+      cpp: `vector<int> visit(vector<vector<int>>& graph, int start) {
+    unordered_set<int> seen = {start};
+    vector<int> line = {start};
+    for (int i = 0; i < line.size(); i++) {
+        for (int next : graph[line[i]]) {
+            if (seen.count(next)) continue;
+            seen.insert(next);
+            line.push_back(next);
+        }
+    }
+    return line;
+}`,
+      tries: [{ label: 'Forget who was visited', from: '      seen.add(next);\n', to: '', pyFrom: '            seen.add(after)\n', pyTo: '', javaFrom: '            seen.add(next);\n', javaTo: '', cppFrom: '            seen.insert(next);\n', cppTo: '', then: 'wrong' }]
     },
     {
       id: 'islands', name: 'Count islands', time: 'n²', space: 'n²', call: 'islands([[1, 1, 0], [0, 0, 0], [1, 0, 1]])', expect: '3', grow: 'islands(square(n))',
@@ -732,7 +936,32 @@ void walk(TreeNode node, List<Integer> out) {
     }
     return count;
 }`,
-      tries: [{ label: 'Forget to sink the land', from: '        grid[y][x] = 0;\n', to: '', pyFrom: '                grid[y][x] = 0\n', pyTo: '', javaFrom: '                grid[y][x] = 0;\n', javaTo: '', then: 'stuck' }]
+      cpp: `int islands(vector<vector<int>> grid) {
+    int count = 0;
+    int rows = grid.size();
+    int cols = grid[0].size();
+    for (int r = 0; r < rows; r++) {
+        for (int c = 0; c < cols; c++) {
+            if (grid[r][c] != 1) continue;
+            count++;
+            stack<pair<int, int>> todo;
+            todo.push({r, c});
+            while (!todo.empty()) {
+                auto [y, x] = todo.top();
+                todo.pop();
+                if (y < 0 || x < 0 || y >= rows || x >= cols) continue;
+                if (grid[y][x] != 1) continue;
+                grid[y][x] = 0;
+                todo.push({y + 1, x});
+                todo.push({y - 1, x});
+                todo.push({y, x + 1});
+                todo.push({y, x - 1});
+            }
+        }
+    }
+    return count;
+}`,
+      tries: [{ label: 'Forget to sink the land', from: '        grid[y][x] = 0;\n', to: '', pyFrom: '                grid[y][x] = 0\n', pyTo: '', javaFrom: '                grid[y][x] = 0;\n', javaTo: '', cppFrom: '                grid[y][x] = 0;\n', cppTo: '', then: 'stuck' }]
     },
     {
       id: 'grid', name: 'Paths across a grid', time: 'n²', space: 'n²', call: 'paths(4)', expect: '20', grow: 'paths(n)',
@@ -760,6 +989,15 @@ void walk(TreeNode node, List<Integer> out) {
         grid[i][0] = 1;
         grid[0][i] = 1;
     }
+    for (int r = 1; r < size; r++) {
+        for (int c = 1; c < size; c++) {
+            grid[r][c] = grid[r - 1][c] + grid[r][c - 1];
+        }
+    }
+    return grid[size - 1][size - 1];
+}`,
+      cpp: `int paths(int size) {
+    vector<vector<int>> grid(size, vector<int>(size, 1));
     for (int r = 1; r < size; r++) {
         for (int c = 1; c < size; c++) {
             grid[r][c] = grid[r - 1][c] + grid[r][c - 1];
@@ -804,9 +1042,18 @@ long fib(int n) {
     memo.put(n, answer);
     return answer;
 }`,
+      cpp: `unordered_map<int, long long> memo;
+
+long long fib(int n) {
+    if (n < 2) return n;
+    if (memo.count(n)) return memo[n];
+    long long answer = fib(n - 1) + fib(n - 2);
+    memo[n] = answer;
+    return answer;
+}`,
       tries: [
-        { label: 'Lose the memory', from: '  memo.set(n, answer);\n', to: '', pyFrom: '    memo[n] = answer\n', pyTo: '', javaFrom: '    memo.put(n, answer);\n', javaTo: '', then: '2ⁿ' },
-        { label: 'Remove the base case', from: '  if (n < 2) return n;\n', to: '', pyFrom: '    if n < 2:\n        return n\n', pyTo: '', javaFrom: '    if (n < 2) return n;\n', javaTo: '', then: 'stuck' }
+        { label: 'Lose the memory', from: '  memo.set(n, answer);\n', to: '', pyFrom: '    memo[n] = answer\n', pyTo: '', javaFrom: '    memo.put(n, answer);\n', javaTo: '', cppFrom: '    memo[n] = answer;\n', cppTo: '', then: '2ⁿ' },
+        { label: 'Remove the base case', from: '  if (n < 2) return n;\n', to: '', pyFrom: '    if n < 2:\n        return n\n', pyTo: '', javaFrom: '    if (n < 2) return n;\n', javaTo: '', cppFrom: '    if (n < 2) return n;\n', cppTo: '', then: 'stuck' }
       ]
     },
     {
@@ -836,7 +1083,16 @@ long fib(int n) {
     }
     return top;
 }`,
-      tries: [{ label: 'Never start fresh', from: 'Math.max(nums[i], current + nums[i])', to: 'current + nums[i]', pyFrom: 'max(nums[i], current + nums[i])', pyTo: 'current + nums[i]', then: 'wrong' }]
+      cpp: `int best(vector<int>& nums) {
+    int current = nums[0];
+    int top = nums[0];
+    for (int i = 1; i < nums.size(); i++) {
+        current = max(nums[i], current + nums[i]);
+        top = max(top, current);
+    }
+    return top;
+}`,
+      tries: [{ label: 'Never start fresh', from: 'Math.max(nums[i], current + nums[i])', to: 'current + nums[i]', pyFrom: 'max(nums[i], current + nums[i])', pyTo: 'current + nums[i]', cppFrom: 'max(nums[i], current + nums[i])', cppTo: 'current + nums[i]', then: 'wrong' }]
     },
     {
       id: 'coins', name: 'Fewest coins', time: 'n', space: 'n', call: 'fewest([1, 5, 7], 10)', expect: '2', grow: 'fewest([1, 5, 7], n)',
@@ -864,6 +1120,16 @@ long fib(int n) {
         need[a] = amount + 1;
         for (int coin : coins) {
             if (coin <= a) need[a] = Math.min(need[a], need[a - coin] + 1);
+        }
+    }
+    return need[amount];
+}`,
+      cpp: `int fewest(vector<int>& coins, int amount) {
+    vector<int> need(amount + 1);
+    for (int a = 1; a <= amount; a++) {
+        need[a] = amount + 1;
+        for (int coin : coins) {
+            if (coin <= a) need[a] = min(need[a], need[a - coin] + 1);
         }
     }
     return need[amount];
@@ -902,6 +1168,16 @@ long fib(int n) {
         }
     }
     return table[a.length()][b.length()];
+}`,
+      cpp: `int common(string a, string b) {
+    vector<vector<int>> table(a.size() + 1, vector<int>(b.size() + 1));
+    for (int i = 1; i <= a.size(); i++) {
+        for (int j = 1; j <= b.size(); j++) {
+            if (a[i - 1] == b[j - 1]) table[i][j] = table[i - 1][j - 1] + 1;
+            else table[i][j] = max(table[i - 1][j], table[i][j - 1]);
+        }
+    }
+    return table[a.size()][b.size()];
 }`
     }
   ]),
@@ -926,7 +1202,13 @@ long fib(int n) {
     int below = moves(disks - 1);
     return above + 1 + below;
 }`,
-      tries: [{ label: 'Reuse the first answer', from: 'const below = moves(disks - 1)', to: 'const below = above', pyFrom: 'below = moves(disks - 1)', pyTo: 'below = above', javaFrom: 'int below = moves(disks - 1)', javaTo: 'int below = above', then: 'n' }]
+      cpp: `int moves(int disks) {
+    if (disks == 0) return 0;
+    int above = moves(disks - 1);
+    int below = moves(disks - 1);
+    return above + 1 + below;
+}`,
+      tries: [{ label: 'Reuse the first answer', from: 'const below = moves(disks - 1)', to: 'const below = above', pyFrom: 'below = moves(disks - 1)', pyTo: 'below = above', javaFrom: 'int below = moves(disks - 1)', javaTo: 'int below = above', cppFrom: 'int below = moves(disks - 1)', cppTo: 'int below = above', then: 'n' }]
     },
     {
       id: 'subsets', name: 'All subsets', time: '2ⁿ', space: '2ⁿ', call: 'subsets([1, 2])', expect: '[[], [1], [2], [1, 2]]', grow: 'subsets(ordered(n))',
@@ -958,7 +1240,19 @@ long fib(int n) {
     }
     return out;
 }`,
-      tries: [{ label: 'Grow while looping', from: 'i < size', to: 'i < out.length', pyFrom: 'for i in range(size):\n            out.append(out[i] + [x])', pyTo: 'for item in out:\n            out.append(item + [x])', javaFrom: 'i < size', javaTo: 'i < out.size()', then: 'stuck' }]
+      cpp: `vector<vector<int>> subsets(vector<int>& nums) {
+    vector<vector<int>> out = {{}};
+    for (int x : nums) {
+        int size = out.size();
+        for (int i = 0; i < size; i++) {
+            vector<int> bigger = out[i];
+            bigger.push_back(x);
+            out.push_back(bigger);
+        }
+    }
+    return out;
+}`,
+      tries: [{ label: 'Grow while looping', from: 'i < size', to: 'i < out.length', pyFrom: 'for i in range(size):\n            out.append(out[i] + [x])', pyTo: 'for item in out:\n            out.append(item + [x])', javaFrom: 'i < size', javaTo: 'i < out.size()', cppFrom: 'i < size', cppTo: 'i < out.size()', then: 'stuck' }]
     },
     {
       id: 'power', name: 'Fast power', time: 'log n', space: '1', call: 'power(3, 5)', expect: '243', grow: 'power(1, n)',
@@ -988,7 +1282,16 @@ long fib(int n) {
     }
     return result;
 }`,
-      tries: [{ label: 'Count down by one', from: 'Math.floor(exponent / 2)', to: 'exponent - 1', pyFrom: 'exponent // 2', pyTo: 'exponent - 1', javaFrom: 'exponent / 2', javaTo: 'exponent - 1', then: 'wrong' }]
+      cpp: `long long power(long long base, int exponent) {
+    long long result = 1;
+    while (exponent > 0) {
+        if (exponent % 2 == 1) result *= base;
+        base *= base;
+        exponent = exponent / 2;
+    }
+    return result;
+}`,
+      tries: [{ label: 'Count down by one', from: 'Math.floor(exponent / 2)', to: 'exponent - 1', pyFrom: 'exponent // 2', pyTo: 'exponent - 1', javaFrom: 'exponent / 2', javaTo: 'exponent - 1', cppFrom: 'exponent / 2', cppTo: 'exponent - 1', then: 'wrong' }]
     },
     {
       id: 'primes', name: 'Count primes, the slow way', time: 'n²', space: '1', call: 'primes(20)', expect: '8', grow: 'primes(n)',
@@ -1024,7 +1327,18 @@ long fib(int n) {
     }
     return count;
 }`,
-      tries: [{ label: 'Start dividing at 1', from: 'let d = 2', to: 'let d = 1', pyFrom: 'range(2, x)', pyTo: 'range(1, x)', javaFrom: 'int d = 2', javaTo: 'int d = 1', then: 'wrong' }]
+      cpp: `int primes(int limit) {
+    int count = 0;
+    for (int x = 2; x < limit; x++) {
+        bool prime = true;
+        for (int d = 2; d < x; d++) {
+            if (x % d == 0) prime = false;
+        }
+        if (prime) count++;
+    }
+    return count;
+}`,
+      tries: [{ label: 'Start dividing at 1', from: 'let d = 2', to: 'let d = 1', pyFrom: 'range(2, x)', pyTo: 'range(1, x)', javaFrom: 'int d = 2', javaTo: 'int d = 1', cppFrom: 'int d = 2', cppTo: 'int d = 1', then: 'wrong' }]
     }
   ])
 ]

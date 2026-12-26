@@ -24,6 +24,7 @@ export function brief (v, depth = 0) {
   if (v.k === 'a') return `[${v.items.map(x => brief(x, depth + 1)).join(', ')}${dots}]`
   if (v.k === 's') return `{${v.items.map(x => brief(x, depth + 1)).join(', ')}${dots}}`
   if (v.k === 'm') return `{${v.items.map(([a, b]) => `${brief(a, depth + 1)} → ${brief(b, depth + 1)}`).join(', ')}${dots}}`
+  if (v.name === 'pair' || v.name === 'tuple') return `{${v.items.map(([, x]) => brief(x, depth + 1)).join(', ')}}`
   if (isList(v)) return listNodes(v).nodes.map(payload).join(' → ')
   return `{ ${v.items.map(([k, x]) => `${k}: ${brief(x, depth + 1)}`).join(', ')} }`
 }

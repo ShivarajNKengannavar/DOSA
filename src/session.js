@@ -73,17 +73,24 @@ export async function cook (tool, { lang, code, call = '', expect = '', grow = '
 
   const attempts = []
   if (grow) attempts.push({ how: `Measured with ${grow}`, probe: n => tool.probe(code, grow, n) })
-  else if (plans.length) for (const p of [plans[best], ...plans.filter((_, i) => i !== best)]) attempts.push({ how: `Measured with ${p.grow}`, grow: p.grow, probe: n => tool.probe(code, p.grow, n) })
+  else if (plans.length) for (const p of [plans[best], ...plans.filter((_, i) => i !== best)]) attempts.push({ how: `Measured with ${p.grow}`, grow: p.grow, hard: p.hard, probe: n => tool.probe(code, p.grow, n) })
   else {
     const bigger = scale(code, info.literals)
     if (bigger) attempts.push({ how: `Measured by making ${bigger.names.join(' and ')} ${bigger.kind === 'int' ? 'bigger' : 'longer'}`, probe: n => tool.probe(bigger.at(n), '', n) })
   }
   if (!attempts.length) return post({ growth: { nothing: true } })
   let problem
-  for (const { how, grow, probe } of attempts) {
+  for (const { how, grow, hard, probe } of attempts) {
     try {
       const g = await growth(probe, stale)
-      return g && post({ growth: { ...g, how, picked: grow } })
+      if (!g) return
+      // A search that stops early by luck shows no pattern, so look for something that isn't there.
+      if (!g.time && !g.broke && hard && hard !== grow) {
+        const slow = await growth(n => tool.probe(code, hard, n), stale).catch(() => ({}))
+        if (!slow) return
+        if (slow.time) return post({ growth: { ...slow, how: `Measured with ${hard}, looking for something that isn’t there`, picked: hard } })
+      }
+      return post({ growth: { ...g, how, picked: grow } })
     } catch (e) { problem ||= e.message }
   }
   post({ growth: { problem } })

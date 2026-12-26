@@ -317,7 +317,7 @@ Source code: https://github.com/pyodide/pyodide/tree/314.0.8
 
 Pyodide includes CPython 3.14 and its standard library, Copyright © 2001 Python Software Foundation. All rights reserved. Licensed under the PSF License Agreement: https://docs.python.org/3.14/license.html
 
-## @codemirror/lang-python, @codemirror/lang-java, @lezer/python and @lezer/java
+## @codemirror/lang-python, @codemirror/lang-java, @codemirror/lang-cpp, @lezer/python, @lezer/java and @lezer/cpp
 
 ```
 MIT License

@@ -33,7 +33,18 @@ const blank = [
   ['java', 'class Solution { public ListNode reverseList(ListNode head) { ListNode p = null; while (head != null) { ListNode n = head.next; head.next = p; p = head; head = n; } return p; } }', 'n', '1'],
   ['java', 'class Solution { public void moveZeroes(int[] nums) { int k = 0; for (int x : nums) if (x != 0) nums[k++] = x; while (k < nums.length) nums[k++] = 0; } }', 'n', '1'],
   ['java', 'String twice(String s) { String out = ""; for (char c : s.toCharArray()) out += c; return out; }', 'n²', 'n'],
-  ['java', 'int add(int a, int b) { return a + b; }', '1', '1']
+  ['java', 'int add(int a, int b) { return a + b; }', '1', '1'],
+  ['cpp', 'class Solution {\npublic:\n    int maxArea(vector<int>& h) {\n        int l = 0, r = h.size() - 1, best = 0;\n        while (l < r) {\n            best = max(best, min(h[l], h[r]) * (r - l));\n            if (h[l] < h[r]) l++; else r--;\n        }\n        return best;\n    }\n};', 'n', '1'],
+  ['cpp', 'class Solution {\npublic:\n    vector<int> twoSum(vector<int>& nums, int target) {\n        unordered_map<int, int> seen;\n        for (int i = 0; i < nums.size(); i++) {\n            if (seen.count(target - nums[i])) return {seen[target - nums[i]], i};\n            seen[nums[i]] = i;\n        }\n        return {};\n    }\n};', 'n', 'n'],
+  ['js', 'function twoSum(nums, target) { const seen = new Map(); for (let i = 0; i < nums.length; i++) { if (seen.has(target - nums[i])) return [seen.get(target - nums[i]), i]; seen.set(nums[i], i) } return [] }', 'n', 'n'],
+  ['cpp', 'int f(vector<int>& a) { int t = 0; for (int x : a) for (int y : a) t += x * y; return t; }', 'n²', '1'],
+  ['cpp', 'vector<int> nums = {4, 1, 3};\nint best = nums[0];\nfor (int x : nums) if (x > best) best = x;\ncout << best << endl;', 'n', '1'],
+  ['cpp', 'int count(TreeNode* root) { return root ? 1 + count(root->left) + count(root->right) : 0; }', 'n', 'log n'],
+  ['cpp', 'ListNode* rev(ListNode* head) { ListNode* p = nullptr; while (head) { ListNode* n = head->next; head->next = p; p = head; head = n; } return p; }', 'n', '1'],
+  ['cpp', 'string twice(string s) { string out; for (char c : s) out = out + c; return out; }', 'n²', 'n'],
+  ['cpp', 'string twice(string s) { string out; for (char c : s) out += c; return out; }', 'n', 'n'],
+  ['cpp', 'void bubble(int arr[], int n) { for (int i = 0; i < n; i++) for (int j = 0; j < n - 1 - i; j++) if (arr[j] > arr[j + 1]) swap(arr[j], arr[j + 1]); }', 'n²', '1'],
+  ['cpp', 'int add(int a, int b) { return a + b; }', '1', '1']
 ]
 for (const [lang, code, time, space] of blank) {
   test(`${lang} blank page: ${code.slice(0, 46).replace(/\n/g, ' ')}`, async () => {
@@ -134,8 +145,8 @@ test('a line counts once each time it runs, and space includes the last item', a
 
 test('every input maker works in every language', () => {
   for (const make of ['ordered', 'descending', 'shuffled', 'word', 'words', 'same', 'brackets', 'square', 'pairs', 'graph', 'linked', 'tree']) {
-    for (const lang of ['js', 'py', 'java']) {
-      const r = tools[lang].cook({ js: 'let x = 1', py: 'x = 1', java: 'int x = 1;' }[lang], `${make}(4)`, '')
+    for (const lang of ['js', 'py', 'java', 'cpp']) {
+      const r = tools[lang].cook({ js: 'let x = 1', py: 'x = 1', java: 'int x = 1;', cpp: 'int x = 1;' }[lang], `${make}(4)`, '')
       assert.equal(r.kind, 'done', `${lang} ${make} ${r.message}`)
       assert.ok(r.got, `${lang} ${make}`)
     }
