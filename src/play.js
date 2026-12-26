@@ -6,7 +6,7 @@ import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
 import { recipes, applyTry } from './recipes.js'
 import { drawStep, changes, brief, h } from './view.js'
-import { createPan } from './pan.js'
+import { createHero } from './hero.js'
 import './play.css'
 
 /* global WORKER_SOURCE */
@@ -15,8 +15,8 @@ const STORE = 'dosa.v1'
 const FIELDS = ['call', 'expect', 'grow']
 const state = { recipe: 'duplicate', run: null, growth: null, at: 0, playing: false, order: null, previous: null }
 
-let pan = { cook () {} }
-try { pan = createPan($('pan')) } catch { $('pan').hidden = true }
+let hero = { cook () {}, spell () {} }
+try { hero = createHero($('hero')) } catch { document.body.classList.add('flat') }
 
 const setMarks = StateEffect.define()
 class Count extends GutterMarker {
@@ -109,7 +109,7 @@ function receive (run) {
     clearTimeout(guard)
     say('typing', 'Still typing…', '')
     document.body.classList.add('stale')
-    pan.cook(0)
+    hero.cook(0)
     patience = setTimeout(() => {
       say('typing', run.field ? 'One of the boxes under your code isn’t finished' : `Can’t read line ${run.line} yet`, run.message)
       if (!run.field) editor.dispatch({ effects: setMarks.of({ line: run.line, kind: 'bad', hits: {} }) })
@@ -118,6 +118,7 @@ function receive (run) {
   }
   document.body.classList.remove('stale')
   state.run = run
+  state.tall = 0
   const call = $('call').value.trim() || 'Your code'
   const failed = { wrong: 1, stuck: 1, error: 1 }[run.status]
   if (run.status === 'pass') say('good', 'Works', `${call} gave ${brief(run.got)}`)
@@ -132,7 +133,7 @@ function receive (run) {
   if (failed) {
     worker.busy = false
     clearTimeout(guard)
-    pan.cook(2)
+    hero.cook(2)
     setOrder(null)
     state.growth = null
     drawGrowth()
@@ -149,7 +150,7 @@ function receiveGrowth (growth) {
   state.growth = growth
   setOrder(growth?.time || null)
   if (state.run && ['pass', 'done'].includes(state.run.status)) {
-    pan.cook(HEAT[growth?.time] ?? 1)
+    hero.cook(HEAT[growth?.time] ?? 1)
     if (HEAT[growth?.time] === 2) $('status-title').textContent = 'Works, but it gets slow with big inputs'
   }
   drawGrowth()
@@ -159,7 +160,7 @@ function setOrder (order) {
   if (order && state.order && order !== state.order) state.previous = state.order
   if (order) state.order = order
   $('order').textContent = order ? `O(${order})` : 'O(?)'
-  $('order').dataset.heat = order ? HEAT[order] : 0
+  hero.spell(order)
   $('was').textContent = order && state.previous && state.previous !== order ? `It was O(${state.previous}) before your change.` : ''
 }
 
@@ -169,36 +170,51 @@ function say (kind, title, detail) {
   $('status-detail').textContent = detail
 }
 
-const MEANING = {
-  '1': 'Double the input: the same work.',
-  'log n': 'Double the input: just a little more work.',
-  n: 'Double the input: 2× the work.',
-  'n log n': 'Double the input: a bit over 2× the work.',
-  'n²': 'Double the input: 4× the work.',
-  'n³': 'Double the input: 8× the work.',
-  '2ⁿ': 'Every few extra items double the work.'
+const DOUBLE = { '1': 'Same work', 'log n': 'Barely more', n: '2× work', 'n log n': 'Just over 2×', 'n²': '4× work', 'n³': '8× work', '2ⁿ': 'Explodes' }
+
+// A smooth line that passes through every measured point and never dips below them.
+function curve (pts) {
+  const slope = pts.slice(1).map((p, i) => (p[1] - pts[i][1]) / (p[0] - pts[i][0]))
+  const tangent = pts.map((_, i) => {
+    const l = slope[i - 1] ?? slope[i]
+    const r = slope[i] ?? slope[i - 1]
+    return l * r <= 0 ? 0 : 2 * l * r / (l + r)
+  })
+  return pts.slice(1).reduce((d, [x, y], i) => {
+    const [px, py] = pts[i]
+    const third = (x - px) / 3
+    return `${d}C${[px + third, py + tangent[i] * third, x - third, y - tangent[i + 1] * third, x, y].map(v => v.toFixed(1)).join(' ')}`
+  }, `M${pts[0].map(v => v.toFixed(1)).join(' ')}`)
 }
 
 function drawGrowth () {
   const g = state.growth
   const ok = g?.points?.length > 1
-  $('chart').style.visibility = ok ? 'visible' : 'hidden'
+  $('measured').hidden = !ok
+  $('meaning').hidden = ok
   if (!ok) {
-    const failed = state.run && ['wrong', 'error', 'stuck'].includes(state.run.status)
-    $('meaning').textContent = g?.problem ? `Couldn’t measure growth: ${g.problem}` : state.run?.status === 'error' || state.run?.status === 'stuck' ? 'Fix the code and I’ll measure how the work grows.' : failed ? 'Measuring…' : 'Fill in “Try bigger inputs” to measure how the work grows.'
-    $('space').textContent = ''
+    const status = state.run?.status
+    $('meaning').textContent = g?.problem ? `Couldn’t measure growth: ${g.problem}` : ['wrong', 'error', 'stuck'].includes(status) ? 'Fix the code to see how its work grows.' : 'Fill in “Bigger inputs” under your code to see how its work grows.'
     return
   }
   const last = g.points.at(-1)
-  const path = key => {
-    const top = Math.max(...g.points.map(p => p[key]), 1)
-    return g.points.map((p, i) => `${i ? 'L' : 'M'}${(6 + p.n / last.n * 228).toFixed(1)} ${(82 - p[key] / top * 74).toFixed(1)}`).join('')
-  }
-  $('time-line').setAttribute('d', path('ops'))
-  $('time-line').dataset.heat = HEAT[g.time] ?? 0
-  $('chart-end').textContent = `n = ${last.n.toLocaleString('en-US')}`
-  $('meaning').textContent = (g.time ? MEANING[g.time] : 'The growth doesn’t match a common shape.') + ` ${last.ops.toLocaleString('en-US')} steps at n = ${last.n.toLocaleString('en-US')}.`
-  $('space').textContent = g.space ? `Extra memory: O(${g.space})` : ''
+  const n = last.n.toLocaleString('en-US')
+  const top = Math.max(...g.points.map(p => p.ops))
+  const pts = g.points.map(p => [8 + p.n / last.n * 284, 104 - p.ops / top * 92])
+  const line = curve(pts)
+  $('chart').dataset.heat = HEAT[g.time] ?? 0
+  $('time-line').setAttribute('d', line)
+  $('time-area').setAttribute('d', `${line}L${pts.at(-1)[0]} 104L${pts[0][0]} 104Z`)
+  $('dots').replaceChildren(...pts.map(([x, y]) => {
+    const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle')
+    for (const [k, v] of [['cx', x], ['cy', y], ['r', 3.4]]) dot.setAttribute(k, v)
+    return dot
+  }))
+  $('chart-end').textContent = `n = ${n}`
+  $('steps').textContent = last.ops.toLocaleString('en-US')
+  $('steps-label').textContent = `steps at n = ${n}`
+  $('double').textContent = DOUBLE[g.time] || 'Unclear'
+  $('space').textContent = g.space ? `O(${g.space})` : 'Unclear'
 }
 
 function drawAt () {
@@ -210,6 +226,7 @@ function drawAt () {
   $('slider').max = Math.max(0, n - 1)
   $('slider').value = state.at
   $('slider').disabled = n < 2
+  $('slider').style.setProperty('--at', n > 1 ? state.at / (n - 1) : 0)
   const more = run.total > n ? ` (first ${n.toLocaleString('en-US')} of ${run.total.toLocaleString('en-US')})` : ''
   $('where').textContent = n ? `Step ${(state.at + 1).toLocaleString('en-US')} of ${n.toLocaleString('en-US')}${more}` : 'Nothing ran yet'
   if (!step) return $('stage').replaceChildren(h('p', 'hint', 'No steps to show.'))
@@ -221,26 +238,39 @@ function drawAt () {
   const stack = step.stack.slice(1)
   const shown = stack.length > 7 ? [`${stack.length - 6} more`, ...stack.slice(-6)] : stack
   $('stack').replaceChildren(...shown.map(f => h('li', '', f)))
+  $('stage').style.minHeight = state.tall + 'px'
   $('stage').replaceChildren(step.vars.length ? drawStep(step, before, run.pointers) : h('p', 'hint', 'No variables yet.'))
+  state.tall = Math.max(state.tall, $('stage').offsetHeight)
 }
 
 let timer = 0
 function pause () {
   state.playing = false
   clearInterval(timer)
-  $('play').textContent = 'Play'
+  $('play').classList.remove('on')
+  $('play').setAttribute('aria-label', 'Play')
 }
 function go (to) {
   if (!state.run?.steps.length) return
   state.at = Math.max(0, Math.min(state.run.steps.length - 1, to))
   drawAt()
+  follow(state.run.steps[state.at].line)
+}
+// Scrolls only the editor, never the page.
+function follow (line) {
+  if (line > editor.state.doc.lines) return
+  const { top, bottom } = editor.lineBlockAt(editor.state.doc.line(line).from)
+  const box = editor.scrollDOM
+  if (top < box.scrollTop) box.scrollTop = top - 30
+  else if (bottom + 12 > box.scrollTop + box.clientHeight) box.scrollTop = bottom + 30 - box.clientHeight
 }
 $('play').onclick = () => {
   if (state.playing) return pause()
   if (!state.run?.steps.length) return
   if (state.at >= state.run.steps.length - 1) go(0)
   state.playing = true
-  $('play').textContent = 'Pause'
+  $('play').classList.add('on')
+  $('play').setAttribute('aria-label', 'Pause')
   timer = setInterval(() => { go(state.at + 1); if (state.at >= state.run.steps.length - 1) pause() }, Number($('speed').value))
 }
 $('speed').onchange = () => { if (state.playing) { pause(); $('play').click() } }
@@ -281,9 +311,15 @@ function save () {
   try {
     const all = read()
     localStorage.setItem(STORE, JSON.stringify({ last: state.recipe, docs: { ...all.docs, [state.recipe]: doc() } }))
-    $('saved').textContent = 'Saved on this laptop'
+    $('saved').textContent = 'Saved'
   } catch { $('saved').textContent = 'Can’t autosave here. Use Save file.' }
 }
+
+document.addEventListener('keydown', e => {
+  if (e.target.closest('input, textarea, select, button, a, summary, .cm-editor') || e.metaKey || e.ctrlKey || e.altKey) return
+  const act = { ArrowLeft: 'back', ArrowRight: 'next', ' ': 'play' }[e.key]
+  if (act) { e.preventDefault(); $(act).click() }
+})
 
 $('recipe').append(...recipes.map(r => new Option(r.name, r.id)))
 $('recipe').onchange = e => { const r = recipes.find(x => x.id === e.target.value); open(read().docs?.[r.id] || { ...r, recipe: r.id }) }

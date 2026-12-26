@@ -18,7 +18,7 @@ Open `play.html`, or press **Start cooking** after the intro.
 
 - Results update as you type. A golden dosa works; a burnt one is wrong, stuck or slow.
 - Step back and forth through the real run: variables, arrays, grids, linked lists, trees and calls.
-- **Try bigger inputs** measures growth. `range(n)`, `reversed(n)` and `shuffled(n)` make test lists.
+- **Bigger inputs** measures growth. `range(n)`, `reversed(n)` and `shuffled(n)` make test lists.
 - Work saves in the browser. **Save file** keeps a permanent copy. Nothing is uploaded.
 
 What to know:
@@ -52,7 +52,7 @@ npm test
 | `src/instrument.js` | Adds the step recorder to your code |
 | `src/engine.js` | Runs, records and measures it |
 | `src/recipes.js` | The examples and their one-line changes |
-| `src/play.js`, `src/view.js` | The kitchen screen |
+| `src/play.js`, `src/view.js`, `src/hero.js` | The kitchen screen and its 3D sign |
 | `src/story.js` | The timing of every moment in the intro |
 | `src/main.js` | Intro characters, camera and overlay |
 | `src/shapes.js` | The 3D letters |

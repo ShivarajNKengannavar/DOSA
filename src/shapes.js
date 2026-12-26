@@ -109,3 +109,19 @@ export function paren (side) {
   const curve = side < 0 ? arc(0.95, 1.7, 1.25, 1.85, PI * 0.72, PI * 1.28) : arc(-0.95, 1.7, 1.25, 1.85, -PI * 0.28, PI * 0.28)
   return solid(ribbon(curve, 0.52), 0.5, 0.1)
 }
+
+// Extra glyphs for the live notation on the coding page. Same rule: base at y = 0.
+const box = (x0, y0, x1, y1) => new Shape([[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(p => new Vector2(...p)))
+const plainRound = () => {
+  const shape = new Shape()
+  shape.absarc(0, 1, 1, 0, PI * 2, false)
+  shape.holes.push(new Path().absarc(0, 1, 0.36, 0, PI * 2, true))
+  return shape
+}
+
+export const letterL = () => solid(box(-0.36, 0, 0.36, 3))
+export const letterRound = () => solid(plainRound())
+export const letterG = () => solid([plainRound(), ribbon([new Vector2(0.68, 2), new Vector2(0.68, 0.1), ...arc(0, 0.05, 0.68, 0.68, 0, -PI * 0.8, 32)], 0.64)])
+export const one = () => solid(new Shape([[-0.1, 0], [0.62, 0], [0.62, 3], [0.02, 3], [-0.72, 2.45], [-0.72, 1.75], [-0.1, 2.1]].map(p => new Vector2(...p))))
+export const three = () => solid(ribbon([...arc(0, 1.0, 0.36, 0.31, PI * 0.85, -PI / 2, 28), ...arc(0, 0.37, 0.4, 0.32, PI / 2, -PI * 0.85, 28).slice(1)], 0.34), 0.4, 0.07)
+export const question = () => solid([ribbon([...arc(0, 2.05, 0.66, 0.62, PI * 0.95, -PI * 0.3, 36), new Vector2(0, 1.2), new Vector2(0, 0.86)], 0.62), box(-0.33, 0, 0.33, 0.56)])
