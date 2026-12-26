@@ -18,7 +18,10 @@ Open `play.html`, or press **Start cooking** after the intro.
 
 - Start on a blank page, or search the menu: 28 recipes, each in both languages.
 - On a blank page, DOSA picks an input for your code, runs it and shows its time and space. It always says what it picked, and you can type your own.
+- Every line gets a plain sentence and a count of how often it ran.
 - Set a goal for time or space and see whether your code meets it.
+- The page reads top to bottom: the answer, every step, what each line does, time, space, ways to break it, and every Big O in plain words. Your code stays in view.
+- **Show me around** is a short tour of the page.
 - Results update as you type. A golden dosa works; a burnt one is wrong, stuck or slow.
 - Step back and forth through the real run: variables, arrays, grids, linked lists, trees and calls.
 - **Bigger inputs** measures growth. Type a call that uses `n`, such as `sort(shuffled(n))`. The input makers are `ordered`, `descending`, `shuffled`, `word`, `same`, `brackets`, `square`, `pairs`, `graph`, `linked` and `tree`.
@@ -59,9 +62,10 @@ npm test
 | `src/engine.js` | Runs and records JavaScript |
 | `src/py/dosa.py` | Does the same for Python |
 | `src/auto.js` | Picks an input when the boxes are empty |
+| `src/explain.js`, `src/hints.js`, `src/words.js` | Every plain-English explanation |
 | `src/session.js`, `src/fit.js` | Judges a run and measures its growth |
 | `src/recipes.js` | The examples and their one-line changes |
-| `src/play.js`, `src/view.js`, `src/menu.js`, `src/hero.js` | The kitchen screen, its menu and 3D sign |
+| `src/play.js`, `src/view.js`, `src/cost.js`, `src/menu.js`, `src/tour.js`, `src/hero.js` | The kitchen page, its costs, menu, tour and 3D sign |
 | `src/story.js` | The timing of every moment in the intro |
 | `src/main.js` | Intro characters, camera and overlay |
 | `src/shapes.js` | The 3D letters |

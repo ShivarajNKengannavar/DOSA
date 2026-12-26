@@ -1,0 +1,144 @@
+import { parse } from 'acorn'
+
+const isFunction = n => /Function/.test(n?.type)
+const COMPARE = { '===': 'equals', '==': 'equals', '!==': 'is different from', '!=': 'is different from', '<': 'is less than', '>': 'is greater than', '<=': 'is at most', '>=': 'is at least' }
+const lower = s => s[0] === '⟦' ? s : s[0].toLowerCase() + s.slice(1)
+
+// Says what each line does in plain words. Code inside a sentence is wrapped in ⟦ ⟧.
+export function explain (code) {
+  const lines = {}
+  const c = n => {
+    const text = code.slice(n.start, n.end).replace(/\s+/g, ' ')
+    return `⟦${text.length > 70 ? text.slice(0, 69) + '…' : text}⟧`
+  }
+  const add = (node, text) => { const l = node.loc.start.line; lines[l] = lines[l] ? `${lines[l]} ${text}` : text }
+  const and = list => list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`
+  const method = n => n?.type === 'CallExpression' && n.callee.type === 'MemberExpression' && !n.callee.computed ? n.callee.property.name : null
+
+  function cond (n) {
+    if (n.type === 'LogicalExpression' && ['&&', '||'].includes(n.operator)) {
+      const mixed = [n.left, n.right].some(x => x.type === 'LogicalExpression' && x.operator !== n.operator)
+      if (!mixed) return `${cond(n.left)}, ${n.operator === '&&' ? 'and' : 'or'} ${cond(n.right)}`
+    }
+    if (n.type === 'BinaryExpression' && COMPARE[n.operator]) return `${c(n.left)} ${COMPARE[n.operator]} ${c(n.right)}`
+    if (['has', 'includes'].includes(method(n)) && n.arguments[0]) return `${c(n.callee.object)} contains ${c(n.arguments[0])}`
+    if (n.type === 'UnaryExpression' && n.operator === '!') {
+      const a = n.argument
+      if (['has', 'includes'].includes(method(a)) && a.arguments[0]) return `${c(a.callee.object)} does not contain ${c(a.arguments[0])}`
+      if (['Identifier', 'MemberExpression'].includes(a.type)) return `${c(a)} is empty, zero or false`
+      return `${c(a)} is false`
+    }
+    if (n.type === 'MemberExpression' && ['length', 'size'].includes(n.property.name)) return `${c(n)} is not zero`
+    if (n.type === 'Identifier' || n.type === 'MemberExpression') return `${c(n)} is not empty, zero or false`
+    return `${c(n)} is true`
+  }
+
+  const defined = (name, f) => `Set up a function called ⟦${name}⟧${f.params.length ? ` that takes ${and(f.params.map(c))}` : ''}. Nothing in it runs until it is called.`
+
+  function store (target, v, start) {
+    const name = c(target)
+    if (!v) return `Make a variable called ${name}, with nothing in it yet.`
+    if (isFunction(v)) return defined(name.slice(1, -1), v) + (v.body.type === 'BlockStatement' ? '' : ` It gives back ${c(v.body)}.`)
+    if (v.type === 'NewExpression' && !v.arguments.length && v.callee.name === 'Set') return `Make an empty set called ${name}. A set keeps each value only once.`
+    if ((v.type === 'NewExpression' && !v.arguments.length && v.callee.name === 'Map') || (v.type === 'ObjectExpression' && !v.properties.length)) return `Make an empty map called ${name}. A map remembers a value for each key.`
+    if (v.type === 'ArrayExpression' && !v.elements.length) return `Make an empty list called ${name}.`
+    if (method(v) === 'pop') return `Take the last item off ${c(v.callee.object)} and call it ${name}.`
+    if (method(v) === 'shift') return `Take the first item off ${c(v.callee.object)} and call it ${name}.`
+    if (v.type === 'Literal' && v.value === null) return `${start ? 'Start' : 'Set'} ${name} ${start ? 'as' : 'to'} ⟦null⟧, which means nothing.`
+    if (v.type === 'Literal') return `${start ? 'Start' : 'Set'} ${name} ${start ? 'at' : 'to'} ${c(v)}.`
+    if (!start) return target.type === 'MemberExpression' ? `Put ${c(v)} into ${name}.` : `Change ${name} to ${c(v)}.`
+    if (v.type === 'CallExpression' && v.callee.type === 'Identifier') return `Call ${c(v)} and keep its answer as ${name}.`
+    if (['Identifier', 'MemberExpression'].includes(v.type)) return `Read ${c(v)} and call it ${name}.`
+    if (['ArrayExpression', 'ObjectExpression', 'NewExpression'].includes(v.type)) return `Make ${c(v)} and call it ${name}.`
+    return `Work out ${c(v)} and call it ${name}.`
+  }
+
+  function express (n) {
+    if (n.type === 'UpdateExpression') return n.operator === '++' ? `Add 1 to ${c(n.argument)}.` : `Take 1 away from ${c(n.argument)}.`
+    if (n.type === 'AssignmentExpression') {
+      const [a, b] = [n.left, n.right]
+      if (a.type === 'ArrayPattern' && b.type === 'ArrayExpression' && a.elements.length === 2 && b.elements.length === 2 && c(a.elements[0]) === c(b.elements[1]) && c(a.elements[1]) === c(b.elements[0])) return `Swap ${c(a.elements[0])} and ${c(a.elements[1])}.`
+      if (n.operator === '=') return store(a, b, false)
+      if (n.operator === '+=') return `Add ${c(b)} to ${c(a)}.`
+      if (n.operator === '-=') return `Take ${c(b)} away from ${c(a)}.`
+      if (n.operator === '*=') return `Multiply ${c(a)} by ${c(b)}.`
+      return `Update ${c(a)}: ${c(n)}.`
+    }
+    if (n.type === 'CallExpression') {
+      const args = n.arguments.map(c)
+      const on = n.callee.type === 'MemberExpression' ? c(n.callee.object) : ''
+      if (on === '⟦console⟧') return `Print ${and(args) || 'an empty line'}.`
+      switch (args.length || ['pop', 'shift', 'sort', 'reverse', 'clear'].includes(method(n)) ? method(n) : '') {
+        case 'push': return `Add ${and(args)} to the end of ${on}.`
+        case 'unshift': return `Add ${and(args)} to the front of ${on}. Every other item has to move along.`
+        case 'add': return `Add ${args[0]} to ${on}.`
+        case 'set': return args[1] ? `Remember ${args[1]} in ${on} under the key ${args[0]}.` : `Run ${c(n)}.`
+        case 'delete': return `Remove ${args[0]} from ${on}.`
+        case 'pop': return `Take the last item off ${on}.`
+        case 'shift': return `Take the first item off ${on}. Every other item has to move along.`
+        case 'sort': return `Sort ${on} in place.`
+        case 'reverse': return `Turn ${on} back to front.`
+      }
+      return `Call ${c(n)}.`
+    }
+    return `Run ${c(n)}.`
+  }
+
+  const SIMPLE = /^(Return|Break|Continue|Throw|Expression)Statement$/
+  function simple (n) {
+    if (n.type === 'ReturnStatement') return n.argument ? `Give back ${c(n.argument)} and leave this function.` : 'Leave this function.'
+    if (n.type === 'BreakStatement') return 'Stop the loop here.'
+    if (n.type === 'ContinueStatement') return 'Skip the rest and start the next round of the loop.'
+    if (n.type === 'ThrowStatement') return `Stop with an error: ${c(n.argument)}.`
+    return express(n.expression)
+  }
+
+  function inside (f) {
+    if (f?.body?.type === 'BlockStatement') f.body.body.forEach(s => visit(s))
+  }
+
+  const oneLine = n => n.body.type !== 'BlockStatement' && n.body.loc.start.line === n.loc.start.line
+  const round = n => visit(n.body, oneLine(n) ? 'Each round, ' : '')
+
+  function visit (n, before = '') {
+    const say = text => add(n, before ? before + lower(text) : text)
+    if (SIMPLE.test(n.type)) {
+      say(simple(n))
+      if (n.expression?.arguments) n.expression.arguments.filter(isFunction).forEach(inside)
+      return
+    }
+    switch (n.type) {
+      case 'BlockStatement': return n.body.forEach(s => visit(s))
+      case 'VariableDeclaration':
+        for (const d of n.declarations) { add(d, store(d.id, d.init, true)); if (isFunction(d.init)) inside(d.init) }
+        return
+      case 'FunctionDeclaration': say(defined(n.id.name, n)); return inside(n)
+      case 'ClassDeclaration':
+        say(`Describe a kind of object called ⟦${n.id.name}⟧.`)
+        for (const m of n.body.body) if (isFunction(m.value)) { add(m, defined(m.key.name || m.key.value, m.value)); inside(m.value) }
+        return
+      case 'IfStatement': {
+        const same = SIMPLE.test(n.consequent.type) && n.consequent.loc.start.line === n.loc.start.line
+        say(`Check whether ${cond(n.test)}. ` + (same ? `If so, ${lower(simple(n.consequent))}` : 'The lines inside run only if this is true.'))
+        if (!same) visit(n.consequent)
+        if (n.alternate) visit(n.alternate, n.alternate.type === 'BlockStatement' ? '' : 'Otherwise, ')
+        return
+      }
+      case 'WhileStatement': say(oneLine(n) ? `Loop: repeat for as long as ${cond(n.test)}.` : `Keep repeating the lines inside for as long as ${cond(n.test)}.`); return round(n)
+      case 'DoWhileStatement': say(`Do the lines inside once, then repeat for as long as ${cond(n.test)}.`); return visit(n.body)
+      case 'ForStatement': {
+        const d = n.init?.type === 'VariableDeclaration' && n.init.declarations.length === 1 && n.init.declarations[0]
+        const start = d && d.init ? `Loop: ${c(d.id)} starts at ${c(d.init)}. ` : 'Loop. '
+        say(start + (n.test ? `Repeat for as long as ${cond(n.test)}.` : 'Repeat until something inside stops it.') + (n.update ? ` After each round, ${lower(n.update.type === 'SequenceExpression' ? `run ${c(n.update)}.` : express(n.update))}` : ''))
+        return round(n)
+      }
+      case 'ForOfStatement': say(`Take each item of ${c(n.right)} in turn and call it ${c(n.left.declarations?.[0].id || n.left)}.`); return round(n)
+      case 'ForInStatement': say(`Take each key of ${c(n.right)} in turn and call it ${c(n.left.declarations?.[0].id || n.left)}.`); return round(n)
+      case 'SwitchStatement': say(`Look at ${c(n.discriminant)} and jump to the matching case.`); return n.cases.forEach(k => k.consequent.forEach(s => visit(s)))
+      case 'TryStatement': say('Try the lines inside. If one breaks, carry on from the ⟦catch⟧ part.'); return [n.block, n.handler?.body, n.finalizer].forEach(b => b && visit(b))
+      case 'LabeledStatement': return visit(n.body)
+    }
+  }
+  parse(code, { ecmaVersion: 'latest', locations: true }).body.forEach(s => visit(s))
+  return lines
+}

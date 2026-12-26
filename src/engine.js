@@ -1,3 +1,4 @@
+import { explain } from './explain.js'
 import { instrument, analyze, checkExpression } from './instrument.js'
 
 const TRACE = 2000
@@ -153,6 +154,8 @@ function execute (program, call, { record, limit, ms = Infinity }) {
   let space = 0
   let line = 0
   let nextLook = 0
+  let looks = 0
+  const sites = []
   let quiet = false
   let halted = false
 
@@ -201,7 +204,9 @@ function execute (program, call, { record, limit, ms = Infinity }) {
       if (ops >= nextLook) { nextLook = ops + 1 + (ops >> 5); quietly(() => measure()) }
       return
     }
-    hits[at] = (hits[at] || 0) + 1
+    // Two statements can share a line, so a line ran as often as its busiest statement.
+    sites[id] = (sites[id] || 0) + 1
+    if (!(hits[at] >= sites[id])) hits[at] = sites[id]
     recorded++
     if (steps.length >= TRACE) return
     quietly(() => {
@@ -215,7 +220,12 @@ function execute (program, call, { record, limit, ms = Infinity }) {
     })
   }
   const enter = name => { if (!quiet) { frames[frames.length] = { name }; if (frames.length > 6000) halt() } }
-  const leave = () => { if (!quiet) frames.length-- }
+  const leave = () => {
+    if (quiet) return
+    // One exact look as the outermost call ends, when its lists are usually fullest.
+    if (!record && frames.length === 2 && looks++ < 40) quietly(() => measure())
+    frames.length--
+  }
   const lib = {
     __s: step,
     __in: enter,
@@ -254,7 +264,7 @@ function prepare (code) {
 
 export const jsTool = {
   analyze (code) {
-    try { return { ...analyze(code), pointers: prepare(code).pointers } } catch (e) { return { syntax: true, line: e.loc?.line, message: clean(e) } }
+    try { return { ...analyze(code), pointers: prepare(code).pointers, lines: explain(code) } } catch (e) { return { syntax: true, line: e.loc?.line, message: clean(e) } }
   },
   cook (code, call, expect) {
     try {

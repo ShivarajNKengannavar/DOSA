@@ -6,6 +6,9 @@ export function h (tag, className, ...kids) {
   return el
 }
 
+// Turns ⟦code⟧ inside a sentence into code.
+export const rich = text => text.split(/⟦([\s\S]*?)⟧/).map((part, i) => i % 2 ? h('code', '', part) : part)
+
 const field = (o, key) => o.items.find(([k]) => k === key)?.[1]
 const has = (o, key) => o.k === 'o' && o.items.some(([k]) => k === key)
 const isTree = v => v.k === 'o' && has(v, 'left') && has(v, 'right')
@@ -78,6 +81,16 @@ function draw (v, old, marks) {
   return h('div', 'bag', ...v.items.map(([k, x]) => h('span', 'chip', `${k}: ${brief(x)}`)))
 }
 
+const count = (n, one, many = one + 's') => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
+function describe (v) {
+  if (v.k === 'p') return v.t === 'number' ? 'a number' : /^(true|false)$/i.test(v.v) ? 'true or false' : /^(null|undefined|None)$/.test(v.v) ? 'nothing' : /^['"]/.test(v.v) ? 'text' : 'a value'
+  if (v.k === 'a') return v.items.length && v.items.every(x => x.k === 'a') ? `a list of ${count(v.n, 'row')}` : v.n ? `a list of ${count(v.n, 'item')}` : 'an empty list'
+  if (v.k === 's') return v.n ? `a set of ${count(v.n, 'value')}, each kept once` : 'an empty set'
+  if (v.k === 'm') return v.n ? `a map of ${count(v.n, 'pair')}: key → value` : 'an empty map'
+  if (v.k !== 'o') return ''
+  return isTree(v) ? 'a tree: each circle can have a left and a right branch' : isList(v) ? 'a linked list: each item points to the next' : 'an object'
+}
+
 export function drawStep (step, before, pointers) {
   const vars = new Map(step.vars)
   const sameCall = before && before.stack.length === step.stack.length
@@ -98,7 +111,7 @@ export function drawStep (step, before, pointers) {
     }
     const changed = sameCall && old.has(name) && brief(old.get(name)) !== brief(v)
     const isNew = sameCall && !old.has(name)
-    const row = h('div', 'var' + (changed || isNew ? ' changed' : ''), h('span', 'name', name), draw(v, old.get(name), marks))
+    const row = h('div', 'var' + (changed || isNew ? ' changed' : ''), h('div', 'name', h('b', '', name), h('span', '', describe(v))), draw(v, old.get(name), marks))
     ;(v.k === 'p' ? small : large).push(row)
   }
   return h('div', 'vars', small.length ? h('div', 'small', ...small) : null, ...large)
@@ -110,7 +123,8 @@ export function changes (step, before) {
   return step.vars.flatMap(([name, v]) => {
     const now = brief(v)
     const was = old.has(name) ? brief(old.get(name)) : null
-    if (now === was || now.length > 24) return []
-    return [was === null || was.length > 24 ? `${name} = ${now}` : `${name}: ${was} → ${now}`]
+    if (now === was) return []
+    if (now.length > 40) return [`⟦${name}⟧ changed`]
+    return [was === null ? `⟦${name}⟧ is now ⟦${now || 'empty'}⟧` : `⟦${name}⟧ went from ⟦${was || 'empty'}⟧ to ⟦${now || 'empty'}⟧`]
   })
 }

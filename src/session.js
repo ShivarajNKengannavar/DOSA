@@ -1,5 +1,6 @@
 import { fit } from './fit.js'
 import { plan, scale } from './auto.js'
+import { addHints } from './hints.js'
 
 // Names the variables that stood still while the code was going round in circles.
 function frozenNames (steps) {
@@ -67,7 +68,7 @@ export async function cook (tool, { lang, code, call = '', expect = '', grow = '
     run = tried[best]
     picked.call = plans[best].run
   } else run = judge(tool.cook(code, call, expect.trim()), info.pointers)
-  post({ run: { ...run, picked: picked.call } })
+  post({ run: { ...run, picked: picked.call, lines: addHints(info.lines, code, lang) } })
   if (['syntax', 'error', 'stuck'].includes(run.status)) return
 
   const attempts = []

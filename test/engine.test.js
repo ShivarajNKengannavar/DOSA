@@ -119,3 +119,42 @@ test('errors carry the line, and built-ins are restored', async () => {
   assert.equal((await taste('py', { code: 'def f(:' })).run.status, 'syntax')
   assert.equal(Array.prototype.includes, before)
 })
+
+for (const lang of ['js', 'py']) {
+  test(`${lang}: every line that runs is explained, in every recipe and every change to it`, () => {
+    for (const r of recipes) {
+      for (const code of [r[lang], ...triesFor(r, lang).map(t => applyTry(r[lang], t, lang))]) {
+        const { lines } = tools[lang].analyze(code)
+        const { hits } = tools[lang].cook(code, forLang(r.call, lang), '')
+        for (const line of Object.keys(hits)) assert.ok(lines[line], `${r.name}, line ${line}`)
+      }
+    }
+  })
+}
+
+test('explanations say what the code says', async () => {
+  const lines = async (lang, code) => Object.values((await taste(lang, { code })).run.lines)
+  assert.deepEqual(await lines('js', 'let i = 7\nwhile (i > 5) i--\nif (i % 2 && !(i > 9)) i += 3\nelse i = 0;\n[1].forEach(x => {\n  i = x\n})'), [
+    'Start ⟦i⟧ at ⟦7⟧.',
+    'Loop: repeat for as long as ⟦i⟧ is greater than ⟦5⟧. Each round, take 1 away from ⟦i⟧.',
+    'Check whether ⟦i % 2⟧ is true, and ⟦i > 9⟧ is false. If so, add ⟦3⟧ to ⟦i⟧. ⟦%⟧ gives what is left over after dividing.',
+    'Otherwise, set ⟦i⟧ to ⟦0⟧.',
+    'Call ⟦[1].forEach(x => { i = x })⟧.',
+    'Change ⟦i⟧ to ⟦x⟧.'
+  ])
+  assert.deepEqual(await lines('py', 'a = [3, 1]\na[0], a[1] = a[1], a[0]\nfor i in range(4, 0, -2):\n    print(i // 2)\nx = "a % b"'), [
+    'Make ⟦[3, 1]⟧ and call it ⟦a⟧.',
+    'Swap ⟦a[0]⟧ and ⟦a[1]⟧.',
+    'Loop: count ⟦i⟧ from ⟦4⟧ in steps of ⟦-2⟧, stopping before ⟦0⟧.',
+    'Print ⟦i // 2⟧. ⟦//⟧ divides and rounds down to a whole number.',
+    'Start ⟦x⟧ at ⟦"a % b"⟧.'
+  ])
+})
+
+test('a line counts once each time it runs, and space includes the last item', async () => {
+  const r = recipes.find(x => x.id === 'duplicate')
+  const { run, growth } = await taste('js', { code: r.js, call: r.call, grow: r.grow })
+  assert.deepEqual(run.hits, { 2: 1, 3: 5, 4: 5, 5: 4 })
+  assert.equal(growth.points.at(-1).space, 1025)
+  assert.deepEqual((await taste('py', { code: '' })).run.steps, [])
+})

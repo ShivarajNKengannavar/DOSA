@@ -6,7 +6,10 @@ import { python } from '@codemirror/lang-python'
 import { HighlightStyle, syntaxHighlighting, indentUnit } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
 import { recipes, applyTry, triesFor, forLang } from './recipes.js'
-import { drawStep, changes, brief, h } from './view.js'
+import { drawStep, changes, brief, h, rich } from './view.js'
+import { drawCost, drawGuide, drawMakers } from './cost.js'
+import { bigO, GLOSSARY, ORDERS, plain } from './words.js'
+import { startTour } from './tour.js'
 import { createHero } from './hero.js'
 import { createMenu } from './menu.js'
 import { choose } from './popover.js'
@@ -16,7 +19,7 @@ import './play.css'
 const $ = id => document.getElementById(id)
 const STORE = 'dosa.v2'
 const FIELDS = ['call', 'expect', 'grow']
-const state = { id: 'duplicate', lang: 'js', goal: {}, speed: 400, tall: 0, run: null, growth: null, at: 0, playing: false, order: null, previous: null }
+const state = { id: 'duplicate', lang: 'js', goal: {}, speed: 600, tall: 0, run: null, growth: null, at: 0, playing: false, order: null, previous: null }
 
 let hero = { cook () {}, spell () {} }
 try { hero = createHero($('hero')) } catch { document.body.classList.add('flat') }
@@ -109,6 +112,7 @@ function getPython () {
 }
 
 function changed () {
+  drawTries()
   save()
   pause()
   clearTimeout(debounce)
@@ -119,7 +123,7 @@ async function cook () {
   const { lang } = state
   const c = cooks[lang]
   if (lang === 'py' && !c.ready) {
-    say('typing', 'Warming up Python…', 'Only the first time takes a moment.')
+    say('typing', 'Warming up Python…', 'Only the first time takes a moment.', '')
     if (c.worker) return
     try { await getPython() } catch (e) { return say('bad', 'Python couldn’t start', e.message) }
     if (!c.worker) hire('py')
@@ -146,30 +150,33 @@ function receive (run) {
   state.waiting = false
   clearTimeout(patience)
   if (run.status === 'syntax') {
-    say('typing', 'Still typing…', '')
+    say('typing', 'Still typing…', '', 'DOSA waits until your code is complete, then runs it.')
     document.body.classList.add('stale')
     hero.cook(0)
     patience = setTimeout(() => {
-      say('typing', run.field ? 'One of the boxes under your code isn’t finished' : run.line ? `Can’t read line ${run.line} yet` : 'Can’t read this yet', run.message)
+      say('typing', run.field ? 'One of the boxes under your code isn’t finished' : run.line ? `Can’t read line ${run.line} yet` : 'Can’t read this yet', run.message, 'Something is unfinished or misspelt, such as a missing bracket or quote. DOSA runs your code as soon as it can read it.')
       if (!run.field && run.line) editor.dispatch({ effects: setMarks.of({ line: run.line, kind: 'bad', hits: {} }) })
     }, 1300)
     return
   }
   document.body.classList.remove('stale')
+  document.body.classList.toggle('no-code', !code().trim())
   state.run = run
   state.tall = 0
   const call = $('call').value.trim() || run.picked || ''
-  $('call').placeholder = run.picked ? run.picked : 'function(input)'
+  $('call').placeholder = run.picked ? run.picked : ''
   $('call-label').textContent = run.picked ? 'Run this (picked for you)' : 'Run this'
   const failed = { wrong: 1, stuck: 1, error: 1 }[run.status]
-  if (run.status === 'pass') say('good', 'Works', `${call} gave ${brief(run.got)}`)
-  if (run.status === 'done') say('good', 'Finished', call ? `${call} gave ${brief(run.got)}` : 'Your code ran to the end')
-  if (run.status === 'wrong') say('bad', 'Wrong answer', `Expected ${brief(run.want)}, got ${brief(run.got)}`)
-  if (run.status === 'error') say('bad', run.line ? `Broke on line ${run.line}` : 'Broke before it started', run.message)
-  if (run.status === 'stuck') {
-    say('bad', 'Never finishes', run.deep
+  const ran = call ? `DOSA ran ⟦${call}⟧` : 'DOSA ran your code'
+  if (!code().trim()) say('typing', 'Write some code', 'Type or paste anything on this page.', 'DOSA runs it as you type, then shows every step, the time and the space.')
+  else if (run.status === 'pass') say('good', 'It works', `${ran} and got ⟦${brief(run.got)}⟧, which is the right answer.`)
+  else if (run.status === 'done') say('good', 'It runs', call ? `${ran} and got ⟦${brief(run.got)}⟧.` : `${ran} to the end.`, 'Nothing went wrong. To have the answer checked too, fill in “It should give”.')
+  else if (run.status === 'wrong') say('bad', 'Wrong answer', `${ran} and got ⟦${brief(run.got)}⟧. It should be ⟦${brief(run.want)}⟧.`, 'The code ran to the end, so nothing is misspelt. The logic is off. Go back through the steps to find where it first goes wrong.')
+  else if (run.status === 'error') say('bad', run.line ? `It broke on line ${run.line}` : 'It broke before it started', run.message, plain(run.message))
+  else if (run.status === 'stuck') {
+    say('bad', 'It never finishes', run.deep
       ? 'The function keeps calling itself and never stops.'
-      : `Stopped after ${(run.ops || 200000).toLocaleString('en-US')} steps. ${run.frozen.length ? `${run.frozen.join(', ')} stopped changing.` : ''}`)
+      : `DOSA stopped it after ${(run.ops || 200000).toLocaleString('en-US')} steps.${run.frozen.length ? ` ⟦${run.frozen.join(', ')}⟧ stopped changing.` : ''}`, run.deep ? 'Every function that calls itself needs a case where it stops.' : 'Something in the loop has to change each round, until the loop’s check says stop.')
   }
   if (failed) {
     hero.cook(2)
@@ -181,6 +188,7 @@ function receive (run) {
   $('logs').replaceChildren(...run.logs.slice(0, 50).map(line => h('div', '', line.map(x => brief(x)).join(' '))))
   $('output').hidden = !run.logs.length
   drawAt()
+  drawLines()
 }
 
 function receiveGrowth (growth) {
@@ -188,7 +196,7 @@ function receiveGrowth (growth) {
   setOrder(growth?.time || null)
   if (state.run && ['pass', 'done'].includes(state.run.status)) {
     hero.cook(HEAT[growth?.time] ?? 1)
-    if (HEAT[growth?.time] === 2) $('status-title').textContent = 'Works, but it gets slow with big inputs'
+    if (HEAT[growth?.time] === 2) $('status-title').textContent = 'It works, but big inputs make it slow'
   }
   drawGrowth()
   save()
@@ -199,85 +207,68 @@ function setOrder (order) {
   if (order) state.order = order
   $('order').textContent = order ? `O(${order})` : 'O(?)'
   hero.spell(order)
-  $('was').textContent = order && state.previous && state.previous !== order ? `It was O(${state.previous}) time before your change.` : ''
+  $('was').textContent = order && state.previous && state.previous !== order ? `Before your change, the time was O(${state.previous}).` : ''
   drawCosts()
 }
-
-const ORDERS = ['1', 'log n', 'n', 'n log n', 'n²', 'n³', '2ⁿ']
 
 function drawCosts () {
   $('costs').classList.remove('measuring')
   for (const key of ['time', 'space']) {
     const now = state.growth?.[key]
     const goal = state.goal[key]
-    $(key).textContent = now ? `O(${now})` : 'O(?)'
+    const word = bigO(now)
     const met = goal && now && ORDERS.indexOf(now) <= ORDERS.indexOf(goal)
-    const button = $(`${key}-goal`)
-    button.className = 'goal ' + (goal ? now ? met ? 'met' : 'missed' : 'set' : '')
-    button.textContent = goal ? met ? `Goal O(${goal}) met` : `Goal O(${goal})` : 'Set a goal'
+    $(key).textContent = now ? `O(${now})` : 'O(?)'
+    $(`${key}-means`).replaceChildren(word ? `Say “${word.say}”. ${word[key]}` : key === 'time' ? 'How much work your code does as the input grows.' : 'How much extra your code has to remember as the input grows.',
+      ...(goal && now ? [h('em', met ? 'met' : 'missed', met ? `Goal O(${goal}) reached` : `Goal O(${goal}) not reached`)] : []))
+    const body = drawCost(key, state.growth, goal, v => {
+      state.goal = { ...state.goal, [key]: v || undefined }
+      drawCosts()
+      save()
+      $(`${key}-body`).querySelector('.goals .on, .goals button').focus({ preventScroll: true })
+    }, growBox)
+    $(`${key}-body`).replaceChildren(...(body || (key === 'time' ? [growBox] : [])))
   }
+  $('guide').replaceChildren(...drawGuide(state.growth?.time, state.growth?.space))
 }
+const growBox = $('grow-box')
+growBox.hidden = false
 
-for (const key of ['time', 'space']) {
-  $(`${key}-goal`).onclick = e => choose(e.currentTarget, [{ value: '', label: 'No goal' }, ...ORDERS.map(o => ({ value: o, label: `O(${o})` }))], state.goal[key] || '', v => {
-    state.goal = { ...state.goal, [key]: v || undefined }
-    drawCosts()
-    save()
-  })
-}
-
-function say (kind, title, detail) {
+function say (kind, title, detail = '', help = '') {
   $('status').className = kind
   $('status-title').textContent = title
-  $('status-detail').textContent = detail
-}
-
-const DOUBLE = { '1': 'Same work', 'log n': 'Barely more', n: '2× work', 'n log n': 'Just over 2×', 'n²': '4× work', 'n³': '8× work', '2ⁿ': 'Explodes' }
-
-// A smooth line that passes through every measured point and never dips below them.
-function curve (pts) {
-  const slope = pts.slice(1).map((p, i) => (p[1] - pts[i][1]) / (p[0] - pts[i][0]))
-  const tangent = pts.map((_, i) => {
-    const l = slope[i - 1] ?? slope[i]
-    const r = slope[i] ?? slope[i - 1]
-    return l * r <= 0 ? 0 : 2 * l * r / (l + r)
-  })
-  return pts.slice(1).reduce((d, [x, y], i) => {
-    const [px, py] = pts[i]
-    const third = (x - px) / 3
-    return `${d}C${[px + third, py + tangent[i] * third, x - third, y - tangent[i + 1] * third, x, y].map(v => v.toFixed(1)).join(' ')}`
-  }, `M${pts[0].map(v => v.toFixed(1)).join(' ')}`)
+  $('status-detail').replaceChildren(...rich(detail))
+  $('status-help').replaceChildren(...rich(help))
 }
 
 function drawGrowth () {
   const g = state.growth
   const ok = g?.points?.length > 1
-  $('measured').hidden = !ok
-  $('meaning').hidden = ok
-  if (!ok) {
-    const status = state.run?.status
-    $('meaning').textContent = g?.problem ? `Couldn’t measure growth: ${g.problem}` : ['wrong', 'error', 'stuck'].includes(status) ? 'Fix the code to see how its work grows.' : g?.nothing ? 'Add a list or a number, or write a function, and the cost appears here.' : 'Measuring…'
-    return
-  }
-  const last = g.points.at(-1)
-  const n = last.n.toLocaleString('en-US')
-  const top = Math.max(...g.points.map(p => p.ops))
-  const pts = g.points.map(p => [8 + p.n / last.n * 284, 104 - p.ops / top * 92])
-  const line = curve(pts)
-  $('chart').dataset.heat = HEAT[g.time] ?? 0
-  $('time-line').setAttribute('d', line)
-  $('time-area').setAttribute('d', `${line}L${pts.at(-1)[0]} 104L${pts[0][0]} 104Z`)
-  $('dots').replaceChildren(...pts.map(([x, y]) => {
-    const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle')
-    for (const [k, v] of [['cx', x], ['cy', y], ['r', 3.4]]) dot.setAttribute(k, v)
-    return dot
+  const status = state.run?.status
+  const why = ok ? '' : g?.problem ? `DOSA couldn’t measure this: ${g.problem}` : ['wrong', 'error', 'stuck'].includes(status) ? 'DOSA only measures code that works. Fix it and the numbers appear here.' : g?.nothing ? 'There is nothing here that can get bigger. Add a list, some text or a number, or write a function.' : 'Measuring…'
+  for (const id of ['meaning', 'space-meaning']) { $(id).textContent = why; $(id).hidden = ok }
+  if (ok) $('grow').placeholder = g.picked || ''
+}
+
+function drawLines () {
+  const { hits = {}, lines = {} } = state.run || {}
+  const most = Math.max(0, ...Object.values(hits))
+  $('lines').replaceChildren(...code().split('\n').flatMap((text, i) => {
+    const n = i + 1
+    if (!lines[n] && !hits[n]) return []
+    const times = hits[n] || 0
+    const setup = !times && /^Set up a function|^Describe a kind/.test(lines[n] || '')
+    const top = times === most && most > 1
+    const bar = h('i')
+    bar.style.width = `${most ? Math.max(times ? 4 : 0, times / most * 100) : 0}%`
+    const b = h('button', top ? 'top' : '', h('span', 'no', String(n)),
+      h('span', 'what', h('code', '', text.trim()), h('span', '', ...rich(lines[n] || 'Part of the line above.'))),
+      h('span', 'times', h('b', '', setup ? '' : `${times.toLocaleString('en-US')}×`), setup ? null : h('span', 'track', bar), h('small', '', setup ? 'just sets it up' : top ? 'ran the most' : times ? '' : 'never ran')))
+    b.type = 'button'
+    b.title = 'Go to the first time this line ran'
+    b.onclick = () => { const at = state.run.steps.findIndex(x => x.line === n); if (at >= 0) { pause(); go(at); $('ch-steps').scrollIntoView() } }
+    return [h('li', '', b)]
   }))
-  $('chart-end').textContent = `n = ${n}`
-  $('steps').textContent = last.ops.toLocaleString('en-US')
-  $('steps-label').textContent = `steps at n = ${n}`
-  $('double').textContent = DOUBLE[g.time] || 'Unclear'
-  $('how').textContent = `${g.how}. ${g.points.length} real runs, so a strong estimate, not a proof.`
-  $('grow').placeholder = g.picked ? g.picked : 'picked for you'
 }
 
 function drawAt () {
@@ -290,20 +281,38 @@ function drawAt () {
   $('slider').value = state.at
   $('slider').disabled = n < 2
   $('slider').style.setProperty('--at', n > 1 ? state.at / (n - 1) : 0)
-  const more = run.total > n ? ` (first ${n.toLocaleString('en-US')} of ${run.total.toLocaleString('en-US')})` : ''
+  const more = run.total > n ? `. DOSA keeps the first ${n.toLocaleString('en-US')} of ${run.total.toLocaleString('en-US')}` : ''
   $('where').textContent = n ? `Step ${(state.at + 1).toLocaleString('en-US')} of ${n.toLocaleString('en-US')}${more}` : 'Nothing ran yet'
-  if (!step) return $('stage').replaceChildren(h('p', 'hint', 'No steps to show.'))
+  $('calls').hidden = $('stage-title').hidden = !step
+  for (const id of ['doing', 'now', 'news', 'legend']) $(id).replaceChildren()
+  if (!step) return $('stage').replaceChildren(h('p', 'hint', 'There are no steps to show yet.'))
   const last = state.at === n - 1
   const bad = last && ['error', 'stuck'].includes(run.status) && run.total <= n
-  editor.dispatch({ effects: setMarks.of({ line: bad ? run.line : step.line, kind: bad ? 'bad' : 'step', hits: run.hits }) })
+  const line = bad ? run.line : step.line
+  editor.dispatch({ effects: setMarks.of({ line, kind: bad ? 'bad' : 'step', hits: run.hits }) })
+
+  const text = editor.state.doc.lines >= line ? editor.state.doc.line(line).text : ''
+  $('doing').replaceChildren(h('b', '', `Line ${line}`), h('span', '', ...rich(run.lines?.[line] || `Run ⟦${text.trim()}⟧.`)))
+  const words = new Set(text.match(/[A-Za-z_$][\w$]*/g))
+  const used = step.vars.filter(([k, v]) => words.has(k) && v.k === 'p' && v.v.length < 30).slice(0, 4)
+  $('now').replaceChildren(...rich(used.length ? `Right now, ${used.map(([k, v]) => `⟦${k}⟧ is ⟦${v.v}⟧`).join(', ')}.` : ''))
   const news = changes(step, before)
-  $('news').textContent = `About to run line ${step.line}.` + (news.length ? ` Just changed: ${news.join(', ')}` : '')
+  const after = bad ? 'The code stopped here.' : last ? run.total > n ? '' : 'This is the last step.' : ''
+  $('news').replaceChildren(...rich([news.length ? `Since the last step, ${news.join(', and ')}.` : '', after].filter(Boolean).join(' ')))
+
   const stack = step.stack.slice(1)
   const shown = stack.length > 7 ? [`${stack.length - 6} more`, ...stack.slice(-6)] : stack
-  $('stack').replaceChildren(...shown.map(f => h('li', '', f)))
+  $('stack').replaceChildren(...(shown.length ? shown : ['your main code']).map(f => h('li', '', f)))
+  $('calls-note').textContent = stack.length > 1 ? `${stack.length} calls are open. Each one waits for the call to its right to finish.` : stack.length ? 'The function your code is inside.' : 'Not inside any function.'
   $('stage').style.minHeight = state.tall + 'px'
-  $('stage').replaceChildren(step.vars.length ? drawStep(step, before, run.pointers) : h('p', 'hint', 'No variables yet.'))
+  $('stage').replaceChildren(step.vars.length ? drawStep(step, before, run.pointers) : h('p', 'hint', 'Nothing yet. Variables appear here as soon as your code makes them.'))
   state.tall = Math.max(state.tall, $('stage').offsetHeight)
+  const has = q => $('stage').querySelector(q)
+  $('legend').replaceChildren(...[
+    has('.fresh, .changed .value') && ['fresh', 'Yellow means it just changed'],
+    has('.here') && ['here', 'Black is the spot a variable points at'],
+    has('.index') && ['pos', 'Small numbers are positions, counted from 0']
+  ].filter(Boolean).map(([c, t]) => h('li', '', h('i', c, c === 'pos' ? '0' : ''), t)))
 }
 
 let timer = 0
@@ -311,7 +320,7 @@ function pause () {
   state.playing = false
   clearInterval(timer)
   $('play').classList.remove('on')
-  $('play').setAttribute('aria-label', 'Play')
+  $('play-label').textContent = 'Play'
 }
 function go (to) {
   if (!state.run?.steps.length) return
@@ -333,7 +342,7 @@ $('play').onclick = () => {
   if (state.at >= state.run.steps.length - 1) go(0)
   state.playing = true
   $('play').classList.add('on')
-  $('play').setAttribute('aria-label', 'Pause')
+  $('play-label').textContent = 'Pause'
   timer = setInterval(() => { go(state.at + 1); if (state.at >= state.run.steps.length - 1) pause() }, state.speed)
 }
 for (const b of $('speed').children) {
@@ -353,19 +362,24 @@ const recipeOf = id => recipes.find(r => r.id === id)
 function drawTries () {
   const recipe = recipeOf(state.id)
   const tries = recipe ? triesFor(recipe, state.lang) : []
+  const original = recipe?.[state.lang]
   $('tries').replaceChildren(...tries.map(t => {
-    const b = h('button', 'try', t.label)
+    const next = applyTry(original, t, state.lang)
+    const on = code() === next
+    const [from, to] = state.lang === 'py' ? [t.pyFrom ?? t.from, t.pyTo ?? t.to] : [t.from, t.to]
+    const line = original.slice(0, original.indexOf(from)).split('\n').length
+    const b = h('button', on ? '' : 'solid', on ? 'Put it back' : 'Try this')
     b.type = 'button'
     b.onclick = () => {
-      const original = recipe[state.lang]
-      const next = applyTry(original, t, state.lang)
-      setCode(next)
-      const line = next.split('\n').findIndex((l, i) => l !== original.split('\n')[i])
-      if (line >= 0) follow(line + 1)
+      setCode(on ? original : next)
+      follow(line)
+      if (!on) $('ch-answer').scrollIntoView()
     }
-    return b
+    return h('div', 'panel try' + (on ? ' on' : ''), h('h3', '', t.label), h('p', 'fine', `Line ${line}`),
+      h('div', 'swap', h('span', '', 'Now'), h('code', '', from.trim()), h('span', '', 'Becomes'), to.trim() ? h('code', '', to.trim()) : h('em', '', 'nothing, the line is removed')), b)
   }))
-  $('try-row').hidden = !tries.length
+  const hide = !tries.length
+  $('ch-break').hidden = document.querySelector('[href="#ch-break"]').hidden = hide
 }
 
 const fresh = (id, lang) => {
@@ -378,15 +392,13 @@ function open (id, lang, doc = read().docs?.[`${id}:${lang}`] || fresh(id, lang)
   Object.assign(state, { id, lang, order: null, previous: null, goal: doc.goal || {}, growth: null, run: null })
   for (const f of FIELDS) { $(f).value = String(doc[f] ?? ''); $(f).placeholder = '' }
   $('call-label').textContent = 'Run this'
-  $('expect').placeholder = 'optional'
   $('notes').value = String(doc.notes ?? '')
   for (const b of $('lang').children) b.setAttribute('aria-pressed', b.dataset.lang === lang)
   editor.dispatch({ effects: [language.reconfigure(speak(lang)), setMarks.of({ hits: {} })] })
   setCode(String(doc.code ?? ''))
   for (const el of [$('stage'), $('stack'), $('logs')]) el.replaceChildren()
-  $('news').textContent = $('where').textContent = ''
+  for (const id of ['news', 'where', 'doing', 'now', 'lines', 'legend']) $(id).replaceChildren()
   $('output').hidden = true
-  drawTries()
   setOrder(null)
   drawGrowth()
   changed()
@@ -410,8 +422,8 @@ function save () {
   try {
     const all = read()
     localStorage.setItem(STORE, JSON.stringify({ last: [state.id, state.lang], docs: { ...all.docs, [`${state.id}:${state.lang}`]: doc() } }))
-    $('saved').textContent = 'Saved'
-  } catch { $('saved').textContent = 'Can’t autosave here. Use Save file.' }
+    $('saved').textContent = 'Saved in this browser'
+  } catch { $('saved').textContent = 'Can’t save here. Use Files.' }
 }
 
 const pages = () => Object.entries(read().docs || {}).filter(([k, d]) => k.startsWith('page-') && d.code?.trim())
@@ -434,14 +446,31 @@ document.addEventListener('keydown', e => {
 $('reset').onclick = () => open(state.id, state.lang, { ...fresh(state.id, state.lang), notes: $('notes').value, goal: state.goal })
 for (const f of FIELDS) $(f).oninput = changed
 $('notes').oninput = save
-$('save').onclick = () => {
+function saveFile () {
   const a = h('a')
   a.href = URL.createObjectURL(new Blob([JSON.stringify(doc(), null, 2)], { type: 'application/json' }))
   a.download = `${titleOf(state.id, code()).toLowerCase().replace(/\W+/g, '-')}.dosa.json`
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
-$('open').onclick = () => $('file').click()
+$('files').onclick = e => choose(e.currentTarget, [
+  { value: 'save', label: 'Save to a file', hint: 'Keeps a copy on your computer' },
+  { value: 'open', label: 'Open a file', hint: 'One you saved from DOSA earlier' }
+], null, v => v === 'save' ? saveFile() : $('file').click())
+$('tour').onclick = startTour
+$('glossary').append(...GLOSSARY.map(([word, text]) => h('div', '', h('dt', '', word), h('dd', '', text))))
+$('makers').append(...drawMakers())
+
+// Marks the chapter being read.
+const links = [...$('chapters').children]
+const mark = () => {
+  const now = links.filter(a => !a.hidden && document.querySelector(a.hash).offsetParent && document.querySelector(a.hash).getBoundingClientRect().top < innerHeight * 0.4).at(-1) || links[0]
+  if (now.hasAttribute('aria-current')) return
+  for (const a of links) a.toggleAttribute('aria-current', a === now)
+  $('chapters').scrollLeft = now.offsetLeft - $('chapters').clientWidth / 2 + now.offsetWidth / 2
+}
+addEventListener('scroll', mark, { passive: true })
+mark()
 $('file').onchange = async e => {
   const file = e.target.files[0]
   e.target.value = ''
@@ -451,7 +480,7 @@ $('file').onchange = async e => {
     if (saved.app !== 'dosa') throw new Error()
     newPage()
     open(state.id, saved.lang === 'py' ? 'py' : 'js', saved)
-  } catch { say('bad', 'Couldn’t open that file', 'Choose a file that DOSA saved, ending in .dosa.json') }
+  } catch { say('bad', 'Couldn’t open that file', 'Choose a file that DOSA saved. Its name ends in .dosa.json.') }
 }
 
 const [lastId, lastLang] = read().last || ['duplicate', 'js']
