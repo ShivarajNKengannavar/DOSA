@@ -1,6 +1,5 @@
 @font-face { font-family: Bricolage; src: url('@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-wght-normal.woff2') format('woff2'); font-weight: 200 800; }
 @font-face { font-family: JetBrains; src: url('@fontsource/jetbrains-mono/files/jetbrains-mono-latin-500-normal.woff2') format('woff2'); font-weight: 500; }
-@view-transition { navigation: auto; }
 
 :root {
   --ink: #1a100c; --cream: #fff3dc; --paper: #fffaf0; --cell: #f6ead2; --edge: #ecdcbc; --mute: #6b5240;
