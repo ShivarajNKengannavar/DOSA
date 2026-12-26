@@ -1,27 +1,42 @@
 # DOSA
 
-**DSA, made crisp.** The O is Big-O.
+**DSA, made crisp.** Yes, the O is Big O.
 
 DOSA will show what your code really does: type it, watch each step, break it, and see exactly where it went wrong.
 
 ## Status
 
-The animated intro is ready. The live code editor is next, starting with JavaScript and Python.
+The 3D intro is ready. The live code editor is next, starting with JavaScript and Python.
 
-## See the intro
+## Watch the intro
 
-Open `index.html` in a browser. There is nothing to install or build.
+Open `index.html` in a browser. Nothing to install. Press **Play with sound** for the full version, and click the letters when it ends.
 
-Add `?t=5.4` to the address to freeze the intro at 5.4 seconds.
+## The numbers in it are real
 
-## The bug in the intro is real
+Checking 1,000 different numbers for a duplicate:
 
-```js
-let ring = 1;
-while (ring <= 5) {
-  spread(ring);
-  ring + 1;   // works out 2, then throws it away
-}
+| Line 3 | Checks | Growth |
+|---|---|---|
+| `if ([...seen].includes(x)) return true;` | 499,500 | O(n²) |
+| `if (seen.has(x)) return true;` | 1,000 | O(n) on average |
+
+`src/count.js` counts them and `npm test` proves them. "Checks" are values compared or looked up; the slow line also copies the set each time, which isn't counted.
+
+## Change it
+
+```
+npm install
+npm run build
+npm test
 ```
 
-`ring` stays at 1, so the loop never ends and the dosa burns. Changing the line to `ring += 1` finishes it in 5 loops.
+| File | What it holds |
+|---|---|
+| `src/story.js` | The timing of every moment |
+| `src/main.js` | Characters, camera and overlay |
+| `src/shapes.js` | The 3D letters |
+| `src/dosa.js` | Batter, golden and burnt dosa |
+| `src/sound.js` | All sound, made in code |
+
+Add `?t=11.6` to the address to freeze the intro at 11.6 seconds.
