@@ -1,4 +1,4 @@
-import { ExtrudeGeometry, Path, Shape, Vector2 } from 'three'
+import { BufferGeometry, ExtrudeGeometry, Float32BufferAttribute, Path, Shape, Vector2 } from 'three'
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 const { PI } = Math
@@ -50,7 +50,72 @@ export function ring () {
   return geometry
 }
 
-export const plainRing = () => solid(ringShape(0.68))
+// The pan that grows into Big O, built as one smooth band. Both sizes share their points.
+export function growingRing ({ x, y, stroke }) {
+  const bevel = 0.13
+  const corner = (cx, cz, from) => arc(cx, cz, 1, 1, from, from + PI / 2, 8).map(p => [cx, cz, p.x - cx, p.y - cz])
+  const face = (from, to, z) => Array.from({ length: 5 }, (_, i) => [from + (to - from) * (i + 1) / 6, z, 0, Math.sign(z)])
+  const profile = [...corner(1, 1, 0), ...face(1, 0, 1), ...corner(0, 1, PI / 2), ...corner(0, 0, PI), ...face(0, 1, -1), ...corner(1, 0, -PI / 2)]
+  const AROUND = 192
+  const band = (rx, ry, width) => {
+    const position = []
+    const normal = []
+    for (let i = 0; i <= AROUND; i++) {
+      const a = i / AROUND * PI * 2
+      const len = Math.hypot(Math.cos(a) * ry, Math.sin(a) * rx)
+      const [nx, ny] = [Math.cos(a) * ry / len, Math.sin(a) * rx / len]
+      for (const [u, v, du, dv] of profile) {
+        const flat = du === 0
+        const inward = width - bevel - u * (width - 2 * bevel) - du * bevel
+        const z = flat ? v * FRONT : (v ? 1 : -1) * (FRONT - bevel) + dv * bevel
+        position.push(Math.cos(a) * rx - nx * inward, Math.sin(a) * ry - ny * inward, z)
+        normal.push(nx * du, ny * du, dv)
+      }
+    }
+    return [new Float32BufferAttribute(position, 3), new Float32BufferAttribute(normal, 3)]
+  }
+  const geometry = new BufferGeometry()
+  const [position, normal] = band(1.5, 1.5, 1.5 - PAN_INNER)
+  const [tall, tallNormal] = band(x, y, stroke)
+  geometry.setAttribute('position', position)
+  geometry.setAttribute('normal', normal)
+  geometry.morphAttributes.position = [tall]
+  geometry.morphAttributes.normal = [tallNormal]
+  const n = profile.length
+  const index = []
+  for (let i = 0; i < AROUND; i++) {
+    for (let j = 0; j < n; j++) {
+      const [p, q, r, t] = [i * n + j, i * n + (j + 1) % n, (i + 1) * n + j, (i + 1) * n + (j + 1) % n]
+      index.push(p, r, q, r, t, q)
+    }
+  }
+  geometry.setIndex(index)
+  return geometry
+}
+
+// The round face inside that pan, for the dosa and the plate under it. Its pattern stretches along.
+export function growingFill ({ x, y, stroke }) {
+  const AROUND = 160
+  const RINGS = 20
+  const disc = (rx, ry) => {
+    const position = []
+    for (let i = 0; i <= AROUND; i++) for (let j = 0; j <= RINGS; j++) position.push(Math.cos(i / AROUND * PI * 2) * rx * j / RINGS, Math.sin(i / AROUND * PI * 2) * ry * j / RINGS, 0)
+    return new Float32BufferAttribute(position, 3)
+  }
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', disc(PAN_INNER, PAN_INNER))
+  geometry.setAttribute('normal', new Float32BufferAttribute(Array.from({ length: (AROUND + 1) * (RINGS + 1) }, () => [0, 0, 1]).flat(), 3))
+  geometry.morphAttributes.position = [disc(x - stroke, y - stroke)]
+  const index = []
+  for (let i = 0; i < AROUND; i++) {
+    for (let j = 0; j < RINGS; j++) {
+      const [p, q] = [i * (RINGS + 1) + j, (i + 1) * (RINGS + 1) + j]
+      index.push(p, p + 1, q, q, p + 1, q + 1)
+    }
+  }
+  geometry.setIndex(index)
+  return geometry
+}
 
 export function letterD () {
   const shape = new Shape()

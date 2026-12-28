@@ -12,6 +12,7 @@ const { PI } = Math
 const FLOOR = -1.5
 const INK = 0x0d0705
 const SLOT = { D: -4.59, O: -1.39, S: 1.48, A: 4.3 }
+const BIG = { x: 1.5, y: 2.2, stroke: 0.46 }
 const NUMS = unique(1000)
 const SLOW = countSlow(NUMS)
 const FAST = countFast(NUMS)
@@ -113,9 +114,15 @@ function buildCast (scene) {
   disc.castShadow = true
   scene.add(disc)
 
-  const crispMaterial = dosaMaterial(1.5)
-  const crisp = character(shapes.plainRing(), crispMaterial, 1.5, [0.74, 0.8, z])
-  return { ...cast, plate, disc, discMaterial, crisp, crispMaterial, chilli }
+  // Takes over from the pan and its dosa when it is time to grow.
+  const crisp = character(shapes.growingRing(BIG), ink, 1.5, [0.95, 0.95, z])
+  const face = shapes.growingFill(BIG)
+  const fill = new THREE.Mesh(face, discMaterial)
+  const base = new THREE.Mesh(face, plate.material.clone())
+  base.material.shadowSide = THREE.DoubleSide
+  fill.receiveShadow = base.receiveShadow = base.castShadow = true
+  crisp.body.add(fill, base)
+  return { ...cast, plate, disc, discMaterial, crisp, fill, base, chilli }
 }
 
 function buildParticles (scene) {
@@ -166,19 +173,35 @@ function shot (box, region) {
 function moveCamera (t) {
   const wide = size.w > size.h
   const word = shot({ x: -0.07, y: 0, w: 11.6, h: 3.6 }, wide ? { x0: 0.12, x1: 0.88, y0: 0.14, y1: 0.8 } : { x0: 0.05, x1: 0.95, y0: 0.2, y1: 0.7 })
+  const tall = shot({ x: -0.07, y: BIG.y - 1.5, w: 11.6 + 2 * (BIG.x - 1.5), h: BIG.y * 2 + 0.2 }, wide ? { x0: 0.12, x1: 0.88, y0: 0.07, y1: 0.63 } : { x0: 0.05, x1: 0.95, y0: 0.16, y1: 0.62 })
   const ohBig = { x: 1.3, y: 0.15, w: 9.3, h: 4.1 }
   const intro = shot(ohBig, wide ? { x0: 0.14, x1: 0.86, y0: 0.06, y1: 0.6 } : { x0: 0.05, x1: 0.95, y0: 0.16, y1: 0.5 })
   const work = shot(ohBig, wide ? { x0: 0.035, x1: 0.5, y0: 0.12, y1: 0.88 } : { x0: 0.05, x1: 0.95, y0: 0.05, y1: 0.4 })
-  const steps = [[inOut(span(t, T.away, 5.1)), intro], [inOut(span(t, T.bigOEnd - 0.3, T.card + 0.5)), work], [inOut(span(t, T.leave, T.home - 0.2)), word]]
+  const steps = [[inOut(span(t, T.away, 5.1)), intro], [inOut(span(t, T.bigOEnd - 0.3, T.card + 0.5)), work], [inOut(span(t, T.leave, T.home - 0.2)), word], [out(span(t, T.grow - 0.05, T.grow + 0.6)), tall]]
   let now = word
   for (const [p, next] of steps) now = { x: mix(now.x, next.x, p), y: mix(now.y, next.y, p), d: mix(now.d, next.d, p) }
   const push = 1 + 0.05 * Math.sin(t * 0.5 + 1)
   let shake = 0
-  for (const [at, force] of [[T.land, 0.05], [T.square, 0.1], [T.fail, 0.16], [T.home, 0.1]]) if (t > at) shake += force * Math.exp(-(t - at) * 7) * Math.sin((t - at) * 70)
+  for (const [at, force] of [[T.land, 0.05], [T.square, 0.1], [T.fail, 0.16], [T.home, 0.1], [T.grow, 0.14]]) if (t > at) shake += force * Math.exp(-(t - at) * 7) * Math.sin((t - at) * 70)
   const drift = Math.sin(t * 0.42) * 0.055
   const d = now.d * push
   camera.position.set(now.x + Math.sin(drift) * d, now.y + d * 0.13 + shake, Math.cos(drift) * d)
   camera.lookAt(now.x, now.y + shake, 0)
+}
+
+// D and S step back, charge and hit the O from both sides at T.grow. The squeeze shoots it up into Big O.
+const growth = t => { const p = span(t, T.grow, T.grow + 0.26); return p < 1 ? out(p) * 1.08 : 1 + 0.08 * Math.exp(-(t - T.grow - 0.26) * 6) * Math.cos((t - T.grow - 0.26) * 17) }
+const squeeze = t => { const s = t - T.grow; return s < 0 ? 0 : s < 0.09 ? smooth(s / 0.09) : Math.exp(-(s - 0.09) * 5) * Math.cos((s - 0.09) * 12) }
+const REACH = 0.28 // how far a neighbour has to go to touch the O
+const windUp = t => (size.w > size.h ? -0.6 : -0.22) * smooth(span(t, T.grow - 0.55, T.grow - 0.22)) // phones have less room
+// A steps back with S, then follows it in more gently.
+const follow = t => mix(windUp(t), 0, smooth(span(t, T.grow - 0.14, T.grow + 0.2))) + 0.13 * squeeze(t - 0.07)
+function shove (t) {
+  if (t < T.grow) {
+    const rush = span(t, T.grow - 0.2, T.grow) ** 2
+    return mix(windUp(t), REACH, rush)
+  }
+  return REACH * (1 - smooth(span(t, T.grow + 0.09, T.grow + 0.4))) + BIG.x * 0.26 * squeeze(t)
 }
 
 function pose (who, x, y, z, squash = 1, tilt = 0) {
@@ -198,7 +221,7 @@ function gaze (who, x, y, open = 1) {
   who.eye.scale.set(1, Math.max(0.06, open), 1)
 }
 
-const BLINKS = [1.25, 3.45, 6.7, 12.3, 17.2, 20.9, 21.05]
+const BLINKS = [1.25, 3.45, 6.7, 12.3, 17.2, 21.9]
 const blink = (t, i) => {
   const at = t > T.end ? (t + i * 0.06) % 3.7 - 0.2 : null
   const near = at !== null ? Math.abs(at) : Math.min(...BLINKS.map(b => Math.abs(t - b - i * 0.05)))
@@ -231,8 +254,10 @@ function moveLetters (t) {
     let y = (1 - fall) * 13
     for (const at of [T.land, T.home]) y += Math.max(0, Math.sin(span(t, at + 0.02 + i * 0.03, at + 0.32 + i * 0.03) * PI)) * 0.35
     y += hop(name, t)
-    const squash = wobble(t - land) * wobble(t - T.land - 0.32, 0.1) * wobble(t - T.home - 0.32, 0.1)
-    pose(cast[name], SLOT[name] + side * gone * (24 + i), y, 0, squash, -side * Math.sin(gone * PI) * 0.35)
+    const squash = wobble(t - land) * wobble(t - T.land - 0.32, 0.1) * wobble(t - T.home - 0.32, 0.1) * (1 + 0.1 * squeeze(t) * (name === 'A' ? 0 : 1))
+    const push = name === 'A' ? follow(t) : shove(t)
+    const lean = t < T.grow ? push * 0.22 : 0.06 * squeeze(t)
+    pose(cast[name], SLOT[name] + side * (gone * (24 + i) + growth(t) * (BIG.x - 1.5) - push), y, 0, squash, side * (lean - Math.sin(gone * PI) * 0.35))
     cast[name].root.visible = gone < 1
     const target = t > T.leave ? { x: SLOT.O, y: flight.y + 0.3 } : t > T.roll ? o : { x: SLOT.O, y: 0 }
     const watching = t > land + 0.35 && !(t > T.land + 0.35 && t < T.away) && !idle
@@ -263,22 +288,24 @@ function program (t) {
 }
 
 function moveNotation (t, state) {
-  const { O, L, R, n, two, plate, disc, discMaterial, crisp, crispMaterial, chilli } = cast
+  const { O, L, R, n, two, plate, disc, discMaterial, crisp, fill, base, chilli } = cast
   const o = openingO(t)
   const pan = inOut(span(t, T.card - 0.4, T.card + 0.3))
   const flight = landing(t)
   const exit = span(t, T.leave, T.leave + 0.6)
   const dive = exit ** 2 * 12
 
-  O.root.visible = t > T.roll && t < T.leave + 1
+  const landed = flight.p === 1
+  O.root.visible = t > T.roll && !landed
   if (O.root.visible) {
-    pose(O, o.x, o.y - dive, o.z, wobble(t - T.land) * wobble(t - T.square, 0.06))
+    pose(O, o.x, o.y, o.z, wobble(t - T.land) * wobble(t - T.square, 0.06))
     O.body.rotation.z = o.spin
     O.body.morphTargetInfluences[0] = pan
     O.eye.position.set(mix(0.74, 0.95, pan), mix(0.8, 0.95, pan), shapes.FRONT)
     O.eye.scale.setScalar(1)
     const worry = state.done && !state.fixed
     if (t > T.land && t < T.card) gaze(O, t > T.parenL && t < T.square + 0.5 ? 1 : 0, t > T.n && t < T.square + 0.5 ? 0.7 : 0, blink(t, 1))
+    else if (flight.p) gaze(O, 0, 1, 1.15)
     else gaze(O, t < T.land ? 0.4 : -0.6, t < T.land ? 0 : -0.7, worry ? 1.15 : blink(t, 1))
     O.eye.scale.x *= mix(1, 0.62, pan)
     O.eye.scale.y *= mix(1, 0.62, pan)
@@ -314,25 +341,35 @@ function moveNotation (t, state) {
   chilli.emissiveIntensity = strain * 0.3
   if (two.root.visible) gaze(two, since > -1.3 ? -0.5 : -0.7, since > -1.3 ? -0.9 : 0, since > -1.3 ? 1.25 : blink(t, 3))
 
-  const swap = flight.p > 0.45
   const scraped = state.fixed ? 1 : 1 - inOut(span(t, T.fall - 0.1, T.fall + 0.35))
-  disc.visible = t > T.run && !swap && state.turns > 0 && scraped > 0.01
+  disc.visible = t > T.run && !landed && state.turns > 0 && scraped > 0.01
   if (disc.visible) {
     disc.position.set(SLOT.O, FLOOR + 1.5 + flight.y, 0.06 + Math.sin(flight.p * PI) * 2)
     disc.rotation.x = flight.p > 0 ? flight.spin : 0
-    disc.scale.setScalar(scraped * mix(1, 1.25, flight.p * 2))
+    disc.scale.setScalar(scraped)
     discMaterial.uniforms.uTurns.value = state.turns >= RINGS ? RINGS + 1 : state.turns
     discMaterial.uniforms.uCook.value = state.cook
     discMaterial.uniforms.uTime.value = t
   }
-  crisp.root.visible = swap
-  if (swap) {
-    pose(crisp, SLOT.O, flight.y + hop('O', t), Math.sin(flight.p * PI) * 2, wobble(t - T.home, 0.28))
-    crisp.body.rotation.x = flight.spin
-    crispMaterial.uniforms.uTime.value = t
+  crisp.root.visible = landed
+  if (landed) {
+    const big = growth(t)
+    pose(crisp, SLOT.O, hop('O', t), 0, wobble(t - T.home, 0.12))
+    crisp.root.scale.x *= 1 - 0.26 * squeeze(t)
+    crisp.root.scale.y *= 1 + 0.07 * squeeze(t)
+    crisp.body.morphTargetInfluences[0] = fill.morphTargetInfluences[0] = base.morphTargetInfluences[0] = big
+    crisp.body.position.y = 1.5 + big * (BIG.y - 1.5)
+    fill.position.z = mix(0.06, 0.22, big)
+    base.position.z = fill.position.z - 0.05
+    discMaterial.uniforms.uTurns.value = RINGS + 1
+    discMaterial.uniforms.uCook.value = 1
+    crisp.eye.position.set(mix(0.95, (BIG.x - BIG.stroke / 2) * 0.68, big), mix(0.95, (BIG.y - BIG.stroke / 2) * 0.73, big), shapes.FRONT)
     const look = t > T.end - 1.2 ? pointerGaze(t, SLOT.O) : { x: 0, y: 0 }
-    crisp.eye.visible = flight.p === 1
-    gaze(crisp, look.x, look.y, Math.min(blink(t, 1), back(span(t, T.home + 0.1, T.home + 0.35))))
+    const scared = span(t, T.grow - 0.4, T.grow - 0.25) * (1 - span(t, T.grow + 0.5, T.grow + 0.8))
+    gaze(crisp, scared ? (t < T.grow - 0.12 ? -1 : 1) * scared : look.x, look.y, scared ? 1 + 0.35 * scared : blink(t, 1))
+    const wide = mix(0.62, 1, big)
+    crisp.eye.scale.x *= wide
+    crisp.eye.scale.y *= wide
   }
   heat.intensity = (t < T.fall ? span(t, T.burn - 0.3, T.fail) * 16 * (1 - span(t, T.typed, T.fall)) : 0) * (0.88 + 0.12 * Math.sin(t * 31))
 }
@@ -345,7 +382,7 @@ function moveParticles (t) {
     const life = (t * (0.32 + rand(i) * 0.2) + rand(i + 50)) % 1
     const strength = fire || steam * (i % 3 === 0 ? 1 : 0)
     sprite.visible = strength > 0.01
-    sprite.position.set(SLOT.O + (rand(i + 9) - 0.5) * 1.5 + Math.sin(life * 5 + i) * 0.35, 0.1 + life * 4.6, 0.75 + rand(i + 70) * 0.5)
+    sprite.position.set(SLOT.O + (rand(i + 9) - 0.5) * 1.5 + Math.sin(life * 5 + i) * 0.35, 0.1 + life * 4.6 + growth(t) * 1.3, 0.75 + rand(i + 70) * 0.5)
     sprite.scale.setScalar(0.7 + life * 2.4)
     sprite.material.rotation = i + life * 2
     sprite.material.color.setHex(fire ? 0x1b0d0a : 0xffffff)

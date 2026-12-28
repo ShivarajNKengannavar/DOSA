@@ -87,6 +87,10 @@ export function playScore (ctx, zero) {
   thud(T.home, 1.2)
   for (let i = 0; i < 16; i++) air(T.home + 0.01 + i * 0.013, 0.025, 0.45, 2400 + (i * 733) % 3800, 1500, 3)
   ;[196, 294, 392, 494, 587, 784].forEach((f, i) => pluck(T.home + 0.08 + i * 0.05, f, 0.17, 2.4))
+  air(T.grow - 0.2, 0.2, 0.14, 500, 1500, 1.2, 'bandpass', 0.7)
+  thud(T.grow, 1)
+  air(T.grow + 0.02, 0.32, 0.18, 400, 3000, 1.4)
+  ;[392, 587, 880].forEach((f, i) => pluck(T.grow + 0.24 + i * 0.05, f, 0.13, 1.8))
   pluck(T.tag + 0.2, 1175, 0.08, 1.6)
 
   return () => {
